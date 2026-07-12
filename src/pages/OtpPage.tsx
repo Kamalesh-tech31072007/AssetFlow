@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, CheckCircle2, RotateCcw } from 'lucide-react';
 
 export const OtpPage: React.FC = () => {
-  const { verifyOtp } = useApp();
+  const { verifyOtpApi } = useApp();
   const navigate = useNavigate();
 
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(6).fill(''));
@@ -72,18 +72,28 @@ export const OtpPage: React.FC = () => {
     }
   };
 
-  const handleVerify = (e: React.FormEvent) => {
+  const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
-    // Always succeed OTP verification without validating digits
-    verifyOtp('');
-    setVerifyState('success');
-    
-    // Delay before redirecting to allow success animation to play
-    setTimeout(() => {
-      navigate('/dashboard');
-    }, 1800);
+    const otp = otpDigits.join('');
+    if (otp.length !== 6) {
+      setErrorMsg('Please enter a 6-digit code.');
+      return;
+    }
+
+    try {
+      await verifyOtpApi(pendingEmail, otp);
+      setVerifyState('success');
+      
+      // Delay before redirecting to allow success animation to play
+      setTimeout(() => {
+        navigate('/login');
+      }, 1800);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to verify OTP. Please try again.');
+      setVerifyState('error');
+    }
   };
 
   const handleResend = () => {

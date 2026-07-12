@@ -22,8 +22,8 @@ export const LoginPage: React.FC = () => {
     try {
       await login(email, password);
       navigate('/dashboard');
-    } catch (err) {
-      setErrorMsg('An error occurred during authentication.');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'An error occurred during authentication.');
     } finally {
       setIsLoading(false);
     }

@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { Alert } from '../components/common/Alert';
 import { Button } from '../components/common/Button';
-import { UserPlus, User, Mail, Phone, KeyRound, Info } from 'lucide-react';
+import { UserPlus, User, Mail, KeyRound, Info } from 'lucide-react';
 
 export const RegisterPage: React.FC = () => {
   const { registerUser } = useApp();
@@ -12,35 +12,37 @@ export const RegisterPage: React.FC = () => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (password !== confirmPassword) {
+      setErrorMsg('Passwords do not match.');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      registerUser({
+      await registerUser({
         firstName,
         lastName,
         email,
-        phone,
+        password,
       });
 
       // Save temp email for OTP verification page reference
       localStorage.setItem('af_otp_pending_email', email);
       
-      // Delay briefly for user experience simulation
-      setTimeout(() => {
-        setIsLoading(false);
-        navigate('/login');
-      }, 1000);
-    } catch (err) {
-      setErrorMsg('Failed to process registration request.');
+      setIsLoading(false);
+      navigate('/otp');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to process registration request.');
       setIsLoading(false);
     }
   };
@@ -147,24 +149,6 @@ export const RegisterPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Phone */}
-          <div className="form-group">
-            <label className="form-label" htmlFor="register-phone">Phone Number</label>
-            <div style={{ position: 'relative' }}>
-              <Phone size={16} style={{ position: 'absolute', left: '12px', top: '14px', color: 'var(--text-muted)' }} />
-              <input
-                id="register-phone"
-                type="tel"
-                required
-                className="form-input"
-                placeholder="+1 (555) 019-2834"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                style={{ paddingLeft: '40px', width: '100%' }}
-              />
-            </div>
-          </div>
-
           {/* Password Row */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
@@ -219,4 +203,5 @@ export const RegisterPage: React.FC = () => {
     </div>
   );
 };
+
 export default RegisterPage;
