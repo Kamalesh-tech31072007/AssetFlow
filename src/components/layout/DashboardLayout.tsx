@@ -2,26 +2,21 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
-  Building,
-  Laptop,
   ArrowLeftRight,
   Bookmark,
   Wrench,
-  ShieldCheck,
-  BarChart3,
   Bell,
   User as UserIcon,
   LogOut,
   Search,
   Settings,
-  ChevronDown,
-  Trash2
+  ChevronDown
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, logout, deleteAccount, notifications, markNotificationRead } = useApp();
+  const { currentUser, logout, notifications, markNotificationRead } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -32,33 +27,20 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
     return null;
   }
 
-  // Sidebar Menu configuration with role tags
   const menuItems = [
     { label: 'Dashboard', path: '/dashboard', icon: <LayoutDashboard size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head', 'Employee'] },
-    { label: 'Organization Setup', path: '/dashboard/org-setup', icon: <Building size={18} />, roles: ['Administrator'] },
-    { label: 'Assets', path: '/dashboard/assets', icon: <Laptop size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head'] },
     { label: 'Asset Allocation', path: '/dashboard/allocations', icon: <ArrowLeftRight size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head', 'Employee'] },
     { label: 'Resource Booking', path: '/dashboard/bookings', icon: <Bookmark size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head', 'Employee'] },
     { label: 'Maintenance', path: '/dashboard/maintenance', icon: <Wrench size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head', 'Employee'] },
-    { label: 'Audit', path: '/dashboard/audit', icon: <ShieldCheck size={18} />, roles: ['Administrator'] },
-    { label: 'Reports', path: '/dashboard/reports', icon: <BarChart3 size={18} />, roles: ['Administrator', 'Asset Manager'] },
     { label: 'Notifications', path: '/dashboard/notifications', icon: <Bell size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head', 'Employee'] },
     { label: 'Profile', path: '/dashboard/profile', icon: <UserIcon size={18} />, roles: ['Administrator', 'Asset Manager', 'Department Head', 'Employee'] }
   ];
 
-  // Filter menu based on user role
   const filteredMenu = menuItems.filter(item => item.roles.includes(currentUser.role));
 
   const handleLogout = () => {
     logout();
     navigate('/');
-  };
-
-  const handleDeleteAccount = () => {
-    if (window.confirm('Are you absolutely sure you want to delete your account? This action is irreversible.')) {
-      deleteAccount(currentUser.email);
-      navigate('/');
-    }
   };
 
   const unreadNotifications = notifications.filter(n => !n.read);
@@ -420,14 +402,6 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
                       
                       <div style={{ height: '1px', background: 'rgba(255,255,255,0.06)', margin: '4px 0' }} />
                       
-                      <button
-                        onClick={handleDeleteAccount}
-                        style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', border: 'none', background: 'transparent', padding: '10px 12px', fontSize: '0.85rem', color: '#ef4444', cursor: 'pointer', textAlign: 'left', borderRadius: '6px' }}
-                        className="btn-ghost"
-                      >
-                        <Trash2 size={14} />
-                        <span>Delete Account</span>
-                      </button>
                       <button
                         onClick={handleLogout}
                         style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', border: 'none', background: 'transparent', padding: '10px 12px', fontSize: '0.85rem', color: '#f87171', cursor: 'pointer', textAlign: 'left', borderRadius: '6px' }}

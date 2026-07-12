@@ -46,7 +46,7 @@ export interface TransferRequest {
   toUserId: string;
   toUserName: string;
   requestDate: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Transferred';
 }
 
 export interface Booking {
@@ -59,7 +59,7 @@ export interface Booking {
   startTime: string;
   endTime: string;
   purpose: string;
-  status: 'Confirmed' | 'Pending' | 'Cancelled';
+  status: 'Upcoming' | 'Ongoing' | 'Completed' | 'Cancelled' | 'Confirmed' | 'Pending';
 }
 
 export interface MaintenanceTicket {
@@ -123,6 +123,7 @@ interface AppContextType {
   rejectTransfer: (requestId: string) => void;
   returnAsset: (assetId: string) => void;
   createBooking: (booking: Omit<Booking, 'id' | 'userName' | 'status'>) => void;
+  updateBooking: (bookingId: string, updates: Partial<Booking>) => void;
   updateMaintenanceStatus: (ticketId: string, status: MaintenanceTicket['status']) => void;
   createMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id' | 'status' | 'reportedDate'>) => void;
   markNotificationRead: (id: string) => void;
@@ -160,7 +161,7 @@ const defaultTransferRequests: TransferRequest[] = [
 
 const defaultBookings: Booking[] = [
   { id: 'b-1', resourceId: 'res-1', resourceName: 'Conference Room Alpha', userId: 'u-3', userName: 'John Doe', date: '2026-07-12', startTime: '14:00', endTime: '15:30', purpose: 'Q3 Product Sync Planning', status: 'Confirmed' },
-  { id: 'b-2', resourceId: 'res-2', resourceName: '3D Printer Lab', userId: 'u-4', userName: 'Alex Smith', date: '2026-07-13', startTime: '09:00', endTime: '12:00', purpose: 'Prototyping V2 Enclosure', status: 'Pending' },
+  { id: 'b-2', resourceId: 'res-2', resourceName: '3D Printer Lab', userId: 'u-4', userName: 'Alex Smith', date: '2026-07-13', startTime: '09:00', endTime: '12:00', purpose: 'Prototyping V2 Enclosure', status: 'Upcoming' },
 ];
 
 const defaultMaintenance: MaintenanceTicket[] = [
@@ -499,7 +500,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...booking,
         id: `b-${Date.now()}`,
         userName: `${currentUser.firstName} ${currentUser.lastName}`,
-        status: 'Pending',
+        status: 'Upcoming',
       };
       setBookings(prev => [...prev, newBooking]);
       
@@ -515,6 +516,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setNotifications(prev => [newNotif, ...prev]);
       
       addLog(currentUser.email, 'Booking Created', `Requested booking for ${booking.resourceName}.`);
+    }
+  };
+
+  const updateBooking = (bookingId: string, updates: Partial<Booking>) => {
+    setBookings(prev => prev.map(booking => booking.id === bookingId ? { ...booking, ...updates } : booking));
+    if (currentUser) {
+      addLog(currentUser.email, 'Booking Updated', `Updated booking details.`);
     }
   };
 
@@ -603,6 +611,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rejectTransfer,
         returnAsset,
         createBooking,
+        updateBooking,
         updateMaintenanceStatus,
         createMaintenanceTicket,
         markNotificationRead,

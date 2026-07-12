@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface StatusBadgeProps {
-  status: 'Available' | 'Allocated' | 'Under Maintenance' | 'Retired' | 'Active' | 'Returned' | 'Overdue' | 'Confirmed' | 'Pending' | 'Cancelled' | 'Approved' | 'Rejected' | 'Resolved' | 'Assigned' | 'In Progress';
+  status: 'Available' | 'Allocated' | 'Under Maintenance' | 'Retired' | 'Active' | 'Returned' | 'Overdue' | 'Confirmed' | 'Pending' | 'Cancelled' | 'Approved' | 'Rejected' | 'Resolved' | 'Assigned' | 'In Progress' | 'Transferred' | 'Upcoming' | 'Ongoing' | 'Completed';
   style?: React.CSSProperties;
 }
 
@@ -13,6 +13,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, style }) => {
       case 'Confirmed':
       case 'Approved':
       case 'Resolved':
+      case 'Transferred':
+      case 'Completed':
         return {
           dotClass: 'active',
           label: status,
@@ -22,6 +24,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, style }) => {
       case 'Pending':
       case 'Assigned':
       case 'In Progress':
+      case 'Upcoming':
+      case 'Ongoing':
         return {
           dotClass: 'pending',
           label: status,

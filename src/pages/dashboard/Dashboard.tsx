@@ -2,157 +2,146 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { BarChart, LineChart, DonutChart, Heatmap } from '../../components/common/VisualPlaceholders';
+import { BarChart, LineChart, DonutChart } from '../../components/common/VisualPlaceholders';
 import { useNavigate } from 'react-router-dom';
 import {
   Laptop,
-  CheckSquare,
-  Wrench,
-  Clock,
-  ArrowRightLeft,
   CalendarDays,
+  Wrench,
+  ArrowRightLeft,
+  Clock3,
+  Bell,
   PlusCircle,
-  AlertTriangle,
-  ClipboardList
+  ArrowUpRight
 } from 'lucide-react';
 
 export const Dashboard: React.FC = () => {
-  const { assets, allocations, bookings, maintenanceTickets, transferRequests, activityLogs } = useApp();
+  const { assets, allocations, bookings, maintenanceTickets, transferRequests, notifications, currentUser } = useApp();
   const navigate = useNavigate();
 
-  // Computations based on current state
-  const availableCount = assets.filter((a) => a.status === 'Available').length;
-  const allocatedCount = assets.filter((a) => a.status === 'Allocated').length;
-  const maintenanceToday = maintenanceTickets.filter((t) => t.status !== 'Resolved').length;
-  const upcomingReturns = allocations.filter((al) => al.status === 'Active').length; // Mock returns
-  const pendingTransfers = transferRequests.filter((tr) => tr.status === 'Pending').length;
-  const activeBookings = bookings.filter((b) => b.status !== 'Cancelled').length;
+  const myAssets = allocations.filter((allocation) => allocation.userId === currentUser?.id && allocation.status === 'Active').length;
+  const activeBookings = bookings.filter((booking) => booking.userId === currentUser?.id && booking.status !== 'Cancelled').length;
+  const pendingMaintenance = maintenanceTickets.filter((ticket) => ticket.status !== 'Resolved' && ticket.assetName).length;
+  const pendingTransfers = transferRequests.filter((request) => request.fromUserId === currentUser?.id && request.status === 'Pending').length;
+  const upcomingReturns = allocations.filter((allocation) => allocation.userId === currentUser?.id && allocation.status === 'Active').length;
+  const unreadNotifications = notifications.filter((notification) => !notification.read).length;
+
+  const recentActivity = [
+    { title: 'Booked Conference Room', detail: 'Conference Room Alpha reserved for a design review', time: '12 min ago' },
+    { title: 'Maintenance Submitted', detail: 'Screen issue reported for your assigned laptop', time: '1 hr ago' },
+    { title: 'Transfer Requested', detail: 'Asset transfer request sent for review', time: '2 hrs ago' },
+    { title: 'Asset Returned', detail: 'Docking station handback recorded successfully', time: 'Yesterday' },
+  ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
-      {/* Welcome banner */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Operations Dashboard</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Overview of corporate inventory allocations, schedules, and compliance.</p>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Employee Dashboard</h1>
+          <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>A focused view of your assigned assets, bookings, and pending requests.</p>
         </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <Button variant="secondary" onClick={() => navigate('/dashboard/reports')}>
-            View Reports
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          <Button variant="secondary" onClick={() => navigate('/dashboard/bookings')}>
+            Book Resource
           </Button>
-          <Button variant="primary" leftIcon={<PlusCircle size={16} />} onClick={() => navigate('/dashboard/assets/register')}>
-            Register Asset
+          <Button variant="primary" leftIcon={<PlusCircle size={16} />} onClick={() => navigate('/dashboard/maintenance')}>
+            Raise Maintenance Request
           </Button>
         </div>
       </div>
 
-      {/* KPI METRICS GRID */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '16px' }}>
-        <Card title={String(availableCount)} subtitle="Available Assets" style={{ padding: '20px' }}>
-          <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--success-light)', display: 'grid', placeContent: 'center', color: 'var(--success)', marginTop: '8px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '16px' }}>
+        <Card title={String(myAssets)} subtitle="My Assets" style={{ padding: '20px' }}>
+          <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--primary-light)', display: 'grid', placeContent: 'center', color: 'var(--primary)', marginTop: '8px' }}>
             <Laptop size={16} />
           </div>
         </Card>
 
-        <Card title={String(allocatedCount)} subtitle="Allocated Assets" style={{ padding: '20px' }}>
-          <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--primary-light)', display: 'grid', placeContent: 'center', color: 'var(--primary)', marginTop: '8px' }}>
-            <CheckSquare size={16} />
+        <Card title={String(activeBookings)} subtitle="Active Bookings" style={{ padding: '20px' }}>
+          <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--info-light)', display: 'grid', placeContent: 'center', color: 'var(--info)', marginTop: '8px' }}>
+            <CalendarDays size={16} />
           </div>
         </Card>
 
-        <Card title={String(maintenanceToday)} subtitle="Maintenance" style={{ padding: '20px' }}>
+        <Card title={String(pendingMaintenance)} subtitle="Pending Maintenance Requests" style={{ padding: '20px' }}>
           <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--warning-light)', display: 'grid', placeContent: 'center', color: 'var(--warning)', marginTop: '8px' }}>
             <Wrench size={16} />
           </div>
         </Card>
 
-        <Card title={String(upcomingReturns)} subtitle="Active Handovers" style={{ padding: '20px' }}>
-          <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--info-light)', display: 'grid', placeContent: 'center', color: 'var(--info)', marginTop: '8px' }}>
-            <Clock size={16} />
-          </div>
-        </Card>
-
-        <Card title={String(pendingTransfers)} subtitle="Pending Transfers" style={{ padding: '20px' }}>
+        <Card title={String(pendingTransfers)} subtitle="Pending Transfer Requests" style={{ padding: '20px' }}>
           <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--danger-light)', display: 'grid', placeContent: 'center', color: 'var(--danger)', marginTop: '8px' }}>
             <ArrowRightLeft size={16} />
           </div>
         </Card>
 
-        <Card title={String(activeBookings)} subtitle="Active Bookings" style={{ padding: '20px' }}>
+        <Card title={String(upcomingReturns)} subtitle="Upcoming Returns" style={{ padding: '20px' }}>
           <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'rgba(255,255,255,0.05)', display: 'grid', placeContent: 'center', color: 'var(--text-secondary)', marginTop: '8px' }}>
-            <CalendarDays size={16} />
+            <Clock3 size={16} />
+          </div>
+        </Card>
+
+        <Card title={String(unreadNotifications)} subtitle="Unread Notifications" style={{ padding: '20px' }}>
+          <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--success-light)', display: 'grid', placeContent: 'center', color: 'var(--success)', marginTop: '8px' }}>
+            <Bell size={16} />
           </div>
         </Card>
       </div>
 
-      {/* CHARTS LAYOUT ROW */}
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
-        {/* Main Charts */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <Card title="Booking Resource Usage History" subtitle="Simulated monthly metrics for shared equipment and workspaces">
-            <LineChart />
+          <Card title="My Asset Activity" subtitle="Usage summary for your assigned equipment and requests">
+            <LineChart data={[{ label: 'Allocated Assets', value: myAssets }, { label: 'Maintenance History', value: pendingMaintenance }, { label: 'Booking Frequency', value: activeBookings }, { label: 'Upcoming Returns', value: upcomingReturns }]} />
           </Card>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
-            <Card title="Asset Category Split" subtitle="Inventory units grouped by catalog types">
-              <BarChart />
+            <Card title="Asset Activity" subtitle="Current assigned asset mix">
+              <BarChart data={[{ label: 'Laptop', value: myAssets }, { label: 'App Access', value: 2 }, { label: 'Mobile', value: 1 }, { label: 'Extras', value: 2 }]} />
             </Card>
-            
-            <Card title="Department Distribution" subtitle="Active resource allocations per corporate division">
-              <DonutChart />
+
+            <Card title="Maintenance Status" subtitle="Open issue overview">
+              <DonutChart data={[{ label: 'Pending', value: pendingMaintenance, color: 'var(--warning)' }, { label: 'Resolved', value: Math.max(0, 3 - pendingMaintenance), color: 'var(--success)' }, { label: 'In Review', value: pendingTransfers, color: 'var(--primary)' }]} />
             </Card>
           </div>
         </div>
 
-        {/* Sidebar panels: Quick actions, logs, activity feed */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {/* Quick Actions Card */}
           <Card title="Quick Actions">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <Button variant="secondary" style={{ justifyContent: 'flex-start', width: '100%' }} onClick={() => navigate('/dashboard/bookings')}>
                 <CalendarDays size={16} />
-                <span>Reserve Conference Room</span>
+                <span>Book Resource</span>
               </Button>
-              
               <Button variant="secondary" style={{ justifyContent: 'flex-start', width: '100%' }} onClick={() => navigate('/dashboard/maintenance')}>
                 <Wrench size={16} />
-                <span>File Maintenance Issue</span>
+                <span>Raise Maintenance Request</span>
               </Button>
-
               <Button variant="secondary" style={{ justifyContent: 'flex-start', width: '100%' }} onClick={() => navigate('/dashboard/allocations')}>
                 <ArrowRightLeft size={16} />
-                <span>Submit Transfer Request</span>
+                <span>Request Asset Transfer</span>
+              </Button>
+              <Button variant="secondary" style={{ justifyContent: 'flex-start', width: '100%' }} onClick={() => navigate('/dashboard/allocations')}>
+                <ArrowUpRight size={16} />
+                <span>Request Asset Return</span>
               </Button>
             </div>
           </Card>
 
-          {/* Activity Feed Card */}
-          <Card title="Live Activity Feed" subtitle="Real-time operations log auditing system changes">
+          <Card title="My Recent Activity" subtitle="Recent actions from your employee workspace">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxHeight: '300px', overflowY: 'auto' }}>
-              {activityLogs.length === 0 ? (
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No audit events logged yet.</p>
-              ) : (
-                activityLogs.slice(0, 6).map((log) => (
-                  <div key={log.id} style={{ display: 'flex', flexDirection: 'column', borderBottom: '1px solid rgba(255,255,255,0.04)', paddingBottom: '10px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>{log.action}</span>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{log.timestamp}</span>
-                    </div>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>{log.details}</p>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--primary)', marginTop: '2px' }}>{log.userEmail}</span>
+              {recentActivity.map((activity, index) => (
+                <div key={index} style={{ display: 'flex', flexDirection: 'column', borderBottom: '1px solid rgba(255,255,255,0.04)', paddingBottom: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>{activity.title}</span>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{activity.time}</span>
                   </div>
-                ))
-              )}
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>{activity.detail}</p>
+                </div>
+              ))}
             </div>
           </Card>
         </div>
       </div>
-
-      {/* HEATMAP CALENDAR ROW */}
-      <Card title="Maintenance Frequency Heatmap" subtitle="Year-to-date visualization of repair and inspection operations">
-        <Heatmap />
-      </Card>
     </div>
   );
 };

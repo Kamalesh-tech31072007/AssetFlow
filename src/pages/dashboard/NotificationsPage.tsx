@@ -7,7 +7,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { Bell, BellOff, CheckCheck, Inbox, MessageSquare, Wrench, Bookmark, ArrowRightLeft } from 'lucide-react';
 
 export const NotificationsPage: React.FC = () => {
-  const { notifications, markNotificationRead, markAllNotificationsRead } = useApp();
+  const { notifications, markNotificationRead, markAllNotificationsRead, currentUser } = useApp();
   const [filter, setFilter] = useState<'all' | 'system' | 'booking' | 'maintenance' | 'allocation'>('all');
 
   const handleMarkRead = (id: string) => {
@@ -19,7 +19,8 @@ export const NotificationsPage: React.FC = () => {
     alert('All notifications marked as read.');
   };
 
-  const filteredNotifs = notifications.filter((n) => filter === 'all' || n.type === filter);
+  const employeeNotifications = notifications.filter((notification) => notification.title.toLowerCase().includes('booking') || notification.title.toLowerCase().includes('maintenance') || notification.title.toLowerCase().includes('transfer') || notification.title.toLowerCase().includes('asset') || notification.title.toLowerCase().includes('return') || notification.title.toLowerCase().includes('assigned') || notification.title.toLowerCase().includes('reminder'));
+  const filteredNotifs = employeeNotifications.filter((n) => filter === 'all' || n.type === filter);
 
   // Grouping notifications:
   // In our context:
@@ -110,10 +111,10 @@ export const NotificationsPage: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Notification Inbox</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Stay informed on your booking status updates, transfer alerts, and compliance cycles.</p>
+          <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Stay informed on your booking confirmations, maintenance changes, transfers, and assigned assets.</p>
         </div>
         
-        {notifications.some(n => !n.read) && (
+        {employeeNotifications.some(n => !n.read) && (
           <Button variant="secondary" onClick={handleMarkAllRead} leftIcon={<CheckCheck size={16} />}>
             Mark All Read
           </Button>
