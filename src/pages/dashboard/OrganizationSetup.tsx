@@ -38,6 +38,7 @@ export const OrganizationSetup: React.FC = () => {
     deactivateDepartment,
     createCategory,
     deleteCategory,
+    assignUserDepartment,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'departments' | 'categories' | 'employees'>('employees');
@@ -47,6 +48,7 @@ export const OrganizationSetup: React.FC = () => {
   const [isPromoteOpen, setIsPromoteOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [roleToPromote, setRoleToPromote] = useState<UserRole>('Employee');
+  const [deptToAssign, setDeptToAssign] = useState<string>('');
 
   const [isAddDeptOpen, setIsAddDeptOpen] = useState(false);
   const [isAddCatOpen, setIsAddCatOpen] = useState(false);
@@ -83,15 +85,17 @@ export const OrganizationSetup: React.FC = () => {
   const handlePromoteClick = (user: User) => {
     setSelectedUser(user);
     setRoleToPromote(user.role);
+    setDeptToAssign(user.departmentId || '');
     setIsPromoteOpen(true);
   };
 
-  const handleConfirmPromotion = () => {
+  const handleConfirmPromotion = async () => {
     if (selectedUser) {
       promoteEmployee(selectedUser.id, roleToPromote);
+      await assignUserDepartment(selectedUser.id, deptToAssign || null);
       setIsPromoteOpen(false);
       setSelectedUser(null);
-      alert(`User role successfully updated to ${roleToPromote}. Changes take effect on next login.`);
+      alert(`User permissions and department assignment updated.`);
     }
   };
 
@@ -350,6 +354,22 @@ export const OrganizationSetup: React.FC = () => {
                 <option value="Department Head">Department Head (Approve local resource bookings)</option>
                 <option value="Asset Manager">Asset Manager (Manage and register assets, file repairs)</option>
                 <option value="Administrator">Administrator (Audit checks, directories, configuration)</option>
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="promote-dept">Assign Corporate Department</label>
+              <select
+                id="promote-dept"
+                value={deptToAssign}
+                onChange={(e) => setDeptToAssign(e.target.value)}
+                className="form-input"
+                style={{ background: 'var(--sidebar-bg)' }}
+              >
+                <option value="">None / Unassigned</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>{dept.name}</option>
+                ))}
               </select>
             </div>
           </div>

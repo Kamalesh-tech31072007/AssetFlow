@@ -146,7 +146,7 @@ async function sendOtpEmail(toEmail, firstName, otpCode) {
       console.log(`==================================================\n`);
     }
   } catch (err) {
-    console.error(`[Email] Failed to send OTP to ${toEmail}:`, err.message);
+    console.error(`[Email] Failed to send OTP to ${toEmail}:`, err);
     console.log(`\n==================================================`);
     console.log(`[FALLBACK] Verification OTP Code for ${toEmail}: ${otpCode}`);
     console.log(`==================================================\n`);
@@ -179,7 +179,7 @@ async function sendEmail(toEmail, subject, html, text) {
       console.log(`[DEVELOPMENT MODE] Email to ${toEmail} skipped. Subject: ${subject}`);
     }
   } catch (err) {
-    console.error(`[Email] Failed to send email to ${toEmail}:`, err.message);
+    console.error(`[Email] Failed to send email to ${toEmail}:`, err);
   }
 }
 

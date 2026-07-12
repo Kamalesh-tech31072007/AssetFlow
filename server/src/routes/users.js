@@ -30,7 +30,7 @@ router.get('/', authenticate, requireRole('ADMIN', 'ASSET_MANAGER', 'DEPARTMENT_
   try {
     const result = await query(
       `SELECT u.id, u.first_name, u.last_name, u.email, u.role, u.status,
-              u.last_login_at, u.created_at,
+              u.last_login_at, u.created_at, u.department_id,
               d.name AS department_name
        FROM users u
        LEFT JOIN departments d ON d.id = u.department_id
@@ -45,6 +45,7 @@ router.get('/', authenticate, requireRole('ADMIN', 'ASSET_MANAGER', 'DEPARTMENT_
       email:          u.email,
       role:           u.role,
       status:         u.status,
+      departmentId:   u.department_id,
       departmentName: u.department_name,
       lastLoginAt:    u.last_login_at,
       createdAt:      u.created_at,
@@ -60,7 +61,7 @@ router.get('/:id', authenticate, async (req, res) => {
   try {
     const result = await query(
       `SELECT u.id, u.first_name, u.last_name, u.email, u.role, u.status,
-              u.last_login_at, u.created_at, d.name AS department_name
+              u.last_login_at, u.created_at, u.department_id, d.name AS department_name
        FROM users u
        LEFT JOIN departments d ON d.id = u.department_id
        WHERE u.id = $1 AND u.deleted_at IS NULL`,
@@ -79,6 +80,7 @@ router.get('/:id', authenticate, async (req, res) => {
       email:          u.email,
       role:           u.role,
       status:         u.status,
+      departmentId:   u.department_id,
       departmentName: u.department_name,
       lastLoginAt:    u.last_login_at,
       createdAt:      u.created_at,
@@ -188,6 +190,54 @@ router.patch(
       return res.json({ message: `User status set to ${status}.`, user: result.rows[0] });
     } catch (err) {
       return res.status(500).json({ error: 'Failed to update status.' });
+    }
+  }
+);
+
+// ─── PATCH /api/users/:id/department ─────────────────────────────
+// ADMIN can assign department
+router.patch(
+  '/:id/department',
+  authenticate,
+  requireRole('ADMIN'),
+  async (req, res) => {
+    const { id }           = req.params;
+    const { departmentId } = req.body;
+
+    try {
+      const result = await query(
+        `UPDATE users SET department_id = $1, updated_at = NOW()
+         WHERE id = $2 AND deleted_at IS NULL
+         RETURNING id, first_name, last_name, email, department_id`,
+        [departmentId || null, id]
+      );
+
+      if (!result.rows.length) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      const updated = result.rows[0];
+      await logActivity(
+        req.user.id,
+        req.user.email,
+        'USER_DEPARTMENT_UPDATED',
+        `Assigned ${updated.first_name} ${updated.last_name} to department: ${departmentId || 'None'}.`,
+        req
+      );
+
+      return res.json({
+        message: 'Department assigned successfully.',
+        user: {
+          id:           updated.id,
+          firstName:    updated.first_name,
+          lastName:     updated.last_name,
+          email:        updated.email,
+          departmentId: updated.department_id,
+        },
+      });
+    } catch (err) {
+      console.error('[PATCH /users/:id/department]', err.message);
+      return res.status(500).json({ error: 'Failed to update user department.' });
     }
   }
 );

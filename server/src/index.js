@@ -11,7 +11,8 @@
  * ─────────────────────────────────────────────────────────────────
  */
 
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
 const express = require('express');
 const cors    = require('cors');
@@ -33,6 +34,7 @@ const notificationRoutes = require('./routes/notifications');
 const activityRoutes     = require('./routes/activity');
 const departmentRoutes   = require('./routes/departments');
 const categoryRoutes     = require('./routes/categories');
+const requestRoutes      = require('./routes/requests');
 
 const app  = express();
 const PORT = process.env.PORT || 5000;
@@ -71,6 +73,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/activity-logs', activityRoutes);
 app.use('/api/departments',   departmentRoutes);
 app.use('/api/categories',    categoryRoutes);
+app.use('/api/requests',      requestRoutes);
 
 // ─── Health Check ─────────────────────────────────────────────────
 

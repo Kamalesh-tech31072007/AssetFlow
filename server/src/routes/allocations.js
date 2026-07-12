@@ -170,54 +170,131 @@ router.post('/transfers', authenticate, async (req, res) => {
   }
 });
 
-// ─── PATCH /api/allocations/transfers/:id — Approve/Reject ───────
-router.patch('/transfers/:id', authenticate, requireRole('ADMIN', 'ASSET_MANAGER'), async (req, res) => {
-  const { status } = req.body; // 'APPROVED' | 'REJECTED'
-  if (!['APPROVED', 'REJECTED', 'CANCELLED'].includes(status)) {
-    return res.status(400).json({ error: 'Invalid status.' });
-  }
+// ─── PATCH /api/allocations/transfers/:id/dh-approve ──────────────
+router.patch('/transfers/:id/dh-approve', authenticate, requireRole('DEPARTMENT_HEAD', 'ADMIN'), async (req, res) => {
+  try {
+    const trRes = await query(
+      `UPDATE transfer_requests SET dh_approved = TRUE, updated_at = NOW()
+       WHERE id = $1 AND status = 'PENDING' RETURNING *`,
+      [req.params.id]
+    );
+    if (!trRes.rows.length) {
+      return res.status(404).json({ error: 'Pending transfer not found.' });
+    }
 
+    // Notify Asset Managers
+    const ams = await query(`SELECT id FROM users WHERE role = 'ASSET_MANAGER' OR role = 'ADMIN'`);
+    for (let am of ams.rows) {
+      await query(
+        `INSERT INTO notifications (user_id, title, message, type, related_id, related_table)
+         VALUES ($1, 'Transfer Request Approved by DH', 'A transfer request has been approved by the Department Head and requires your final authorization.', 'TRANSFER', $2, 'transfer_requests')`,
+        [am.id, req.params.id]
+      );
+    }
+
+    return res.json({ message: 'Transfer approved by Department Head.', transfer: trRes.rows[0] });
+  } catch (err) {
+    console.error('[PATCH /transfers/:id/dh-approve]', err.message);
+    return res.status(500).json({ error: 'Failed to process DH approval.' });
+  }
+});
+
+// ─── PATCH /api/allocations/transfers/:id/am-approve ──────────────
+router.patch('/transfers/:id/am-approve', authenticate, requireRole('ASSET_MANAGER', 'ADMIN'), async (req, res) => {
   const client = await getClient();
   try {
     await client.query('BEGIN');
 
+    const checkTr = await client.query('SELECT * FROM transfer_requests WHERE id = $1', [req.params.id]);
+    if (!checkTr.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Transfer request not found.' });
+    }
+    const tr = checkTr.rows[0];
+    if (tr.status !== 'PENDING') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Transfer request is not pending.' });
+    }
+    if (!tr.dh_approved) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Department Head must approve this transfer first.' });
+    }
+
+    // 1. Update transfer request
     const trRes = await client.query(
-      `UPDATE transfer_requests SET status = $1, approved_by = $2, reviewed_at = NOW()
-       WHERE id = $3 AND status = 'PENDING' RETURNING *`,
-      [status, req.user.id, req.params.id]
+      `UPDATE transfer_requests 
+       SET status = 'APPROVED', am_approved = TRUE, approved_by = $1, reviewed_at = NOW(), updated_at = NOW()
+       WHERE id = $2 RETURNING *`,
+      [req.user.id, req.params.id]
+    );
+
+    // 2. Mark old allocation returned
+    await client.query(
+      `UPDATE allocations SET status = 'RETURNED', return_date = CURRENT_DATE
+       WHERE asset_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
+      [tr.asset_id, tr.from_user_id]
+    );
+
+    // 3. Create new allocation
+    await client.query(
+      `INSERT INTO allocations (asset_id, user_id, allocated_by)
+       VALUES ($1, $2, $3)`,
+      [tr.asset_id, tr.to_user_id, req.user.id]
+    );
+
+    // 4. Update asset assigned_to
+    await client.query(
+      `UPDATE assets SET assigned_to = $1, updated_at = NOW() WHERE id = $2`,
+      [tr.to_user_id, tr.asset_id]
+    );
+
+    // 5. Notify both users
+    await client.query(
+      `INSERT INTO notifications (user_id, title, message, type)
+       VALUES ($1, 'Asset Transfer Completed', 'An asset has been transferred away from your custody.', 'TRANSFER')`,
+      [tr.from_user_id]
+    );
+    await client.query(
+      `INSERT INTO notifications (user_id, title, message, type)
+       VALUES ($1, 'Asset Transferred to You', 'An asset has been successfully transferred to your custody.', 'TRANSFER')`,
+      [tr.to_user_id]
+    );
+
+    await client.query('COMMIT');
+    return res.json({ message: 'Transfer completed successfully.', transfer: trRes.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[PATCH /transfers/:id/am-approve]', err.message);
+    return res.status(500).json({ error: 'Failed to complete transfer.' });
+  } finally {
+    client.release();
+  }
+});
+
+// ─── PATCH /api/allocations/transfers/:id/reject ──────────────
+router.patch('/transfers/:id/reject', authenticate, async (req, res) => {
+  try {
+    const trRes = await query(
+      `UPDATE transfer_requests SET status = 'REJECTED', reviewed_at = NOW(), updated_at = NOW()
+       WHERE id = $1 AND status = 'PENDING' RETURNING *`,
+      [req.params.id]
     );
     if (!trRes.rows.length) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Pending transfer not found.' });
+      return res.status(404).json({ error: 'Transfer request not found.' });
     }
 
     const tr = trRes.rows[0];
+    // Notify requesting user
+    await query(
+      `INSERT INTO notifications (user_id, title, message, type)
+       VALUES ($1, 'Transfer Request Declined', 'Your transfer request has been rejected.', 'TRANSFER')`,
+      [tr.requested_by]
+    );
 
-    if (status === 'APPROVED') {
-      // Mark old allocation returned, create new one, update asset
-      await client.query(
-        `UPDATE allocations SET status = 'RETURNED', return_date = CURRENT_DATE
-         WHERE asset_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
-        [tr.asset_id, tr.from_user_id]
-      );
-      await client.query(
-        `INSERT INTO allocations (asset_id, user_id, allocated_by)
-         VALUES ($1, $2, $3)`,
-        [tr.asset_id, tr.to_user_id, req.user.id]
-      );
-      await client.query(
-        `UPDATE assets SET assigned_to = $1 WHERE id = $2`,
-        [tr.to_user_id, tr.asset_id]
-      );
-    }
-
-    await client.query('COMMIT');
-    return res.json({ message: `Transfer ${status.toLowerCase()} successfully.`, transfer: tr });
+    return res.json({ message: 'Transfer request rejected.', transfer: tr });
   } catch (err) {
-    await client.query('ROLLBACK');
-    return res.status(500).json({ error: 'Failed to process transfer.' });
-  } finally {
-    client.release();
+    console.error('[PATCH /transfers/:id/reject]', err.message);
+    return res.status(500).json({ error: 'Failed to reject transfer.' });
   }
 });
 

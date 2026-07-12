@@ -5,6 +5,42 @@ const { pool } = require('./pool');
 async function initDb() {
   try {
     console.log('🔄 Checking database schema...');
+
+    // Apply schema migrations for workflows
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS asset_requests (
+        id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        asset_id        UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status          VARCHAR(50) NOT NULL DEFAULT 'PENDING_DH',
+        reason          TEXT,
+        dh_approved_by  UUID REFERENCES users(id) ON DELETE SET NULL,
+        am_approved_by  UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS return_requests (
+        id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        allocation_id   UUID NOT NULL REFERENCES allocations(id) ON DELETE CASCADE,
+        asset_id        UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status          VARCHAR(50) NOT NULL DEFAULT 'PENDING_AM',
+        condition_notes TEXT,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await pool.query(`
+      ALTER TABLE transfer_requests ADD COLUMN IF NOT EXISTS dh_approved BOOLEAN DEFAULT FALSE;
+    `);
+
+    await pool.query(`
+      ALTER TABLE transfer_requests ADD COLUMN IF NOT EXISTS am_approved BOOLEAN DEFAULT FALSE;
+    `);
     
     // Check if users table already exists to avoid recreating it
     const checkTable = await pool.query(`

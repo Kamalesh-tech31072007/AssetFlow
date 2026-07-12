@@ -124,6 +124,11 @@ export const usersApi = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+  updateDepartment: (id: string, departmentId: string | null) =>
+    apiFetch<{ message: string; user: unknown }>(`/users/${id}/department`, {
+      method: 'PATCH',
+      body: JSON.stringify({ departmentId }),
+    }),
 };
 
 // ─── Assets ───────────────────────────────────────────────────────
@@ -155,6 +160,12 @@ export const allocationsApi = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+  dhApproveTransfer: (id: string) =>
+    apiFetch<unknown>(`/allocations/transfers/${id}/dh-approve`, { method: 'PATCH' }),
+  amApproveTransfer: (id: string) =>
+    apiFetch<unknown>(`/allocations/transfers/${id}/am-approve`, { method: 'PATCH' }),
+  rejectTransfer: (id: string) =>
+    apiFetch<unknown>(`/allocations/transfers/${id}/reject`, { method: 'PATCH' }),
 };
 
 // ─── Bookings ─────────────────────────────────────────────────────
@@ -275,5 +286,62 @@ export const categoriesApi = {
     apiFetch<{ message: string }>(`/categories/${id}`, {
       method: 'DELETE',
     }),
+};
+
+// ─── Requests (Workflows) ─────────────────────────────────────────
+
+export interface AssetRequestDb {
+  id: string;
+  asset_id: string;
+  asset_name: string;
+  sku: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  status: 'PENDING_DH' | 'PENDING_AM' | 'APPROVED' | 'REJECTED';
+  reason?: string;
+  dh_approved_by?: string;
+  am_approved_by?: string;
+  created_at: string;
+}
+
+export interface ReturnRequestDb {
+  id: string;
+  allocation_id: string;
+  asset_id: string;
+  asset_name: string;
+  sku: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  status: 'PENDING_AM' | 'APPROVED' | 'REJECTED';
+  condition_notes?: string;
+  created_at: string;
+}
+
+export const requestsApi = {
+  listAssets: () => apiFetch<AssetRequestDb[]>('/requests/assets'),
+  createAssetRequest: (data: { assetId: string; reason?: string }) =>
+    apiFetch<AssetRequestDb>('/requests/assets', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  dhApproveAssetRequest: (id: string) =>
+    apiFetch<AssetRequestDb>(`/requests/assets/${id}/dh-approve`, { method: 'PATCH' }),
+  amApproveAssetRequest: (id: string) =>
+    apiFetch<{ message: string }>(`/requests/assets/${id}/am-approve`, { method: 'PATCH' }),
+  rejectAssetRequest: (id: string) =>
+    apiFetch<AssetRequestDb>(`/requests/assets/${id}/reject`, { method: 'PATCH' }),
+
+  listReturns: () => apiFetch<ReturnRequestDb[]>('/requests/returns'),
+  createReturnRequest: (data: { allocationId: string; conditionNotes?: string }) =>
+    apiFetch<ReturnRequestDb>('/requests/returns', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  approveReturnRequest: (id: string) =>
+    apiFetch<{ message: string }>(`/requests/returns/${id}/approve`, { method: 'PATCH' }),
+  rejectReturnRequest: (id: string) =>
+    apiFetch<ReturnRequestDb>(`/requests/returns/${id}/reject`, { method: 'PATCH' }),
 };
 
