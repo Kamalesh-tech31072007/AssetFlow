@@ -1,0 +1,6 @@
+import api from './api';
+
+export const getNotifications = () => api.get('/notifications');
+export const markNotificationRead = (id: string | number) => api.patch(`/notifications/${id}/read`);
+export const markAllNotificationsRead = () => api.patch('/notifications/read-all');
+export const getUnreadCount = () => api.get('/notifications/unread-count');

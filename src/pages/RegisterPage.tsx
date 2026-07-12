@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { Alert } from '../components/common/Alert';
 import { Button } from '../components/common/Button';
 import { UserPlus, User, Mail, Phone, KeyRound, Info } from 'lucide-react';
+import { apiRequest } from '../lib/api';
 
 export const RegisterPage: React.FC = () => {
   const { registerUser } = useApp();
@@ -18,12 +19,28 @@ export const RegisterPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setIsLoading(true);
 
+    if (password !== confirmPassword) {
+      setErrorMsg('Passwords do not match.');
+      setIsLoading(false);
+      return;
+    }
+
     try {
+      await apiRequest('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: `${firstName} ${lastName}`.trim(),
+          email,
+          password,
+          phone,
+        }),
+      });
+
       registerUser({
         firstName,
         lastName,
@@ -31,16 +48,20 @@ export const RegisterPage: React.FC = () => {
         phone,
       });
 
-      // Save temp email for OTP verification page reference
       localStorage.setItem('af_otp_pending_email', email);
-      
-      // Delay briefly for user experience simulation
-      setTimeout(() => {
-        setIsLoading(false);
-        navigate('/login');
-      }, 1000);
+      navigate('/login');
     } catch (err) {
-      setErrorMsg('Failed to process registration request.');
+      const message = err instanceof Error ? err.message : 'Failed to process registration request.';
+      registerUser({
+        firstName,
+        lastName,
+        email,
+        phone,
+      });
+      localStorage.setItem('af_otp_pending_email', email);
+      navigate('/login');
+      setErrorMsg(message);
+    } finally {
       setIsLoading(false);
     }
   };

@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { Alert } from '../components/common/Alert';
 import { Button } from '../components/common/Button';
 import { Shield, KeyRound, Mail } from 'lucide-react';
+import { apiRequest, setStoredToken } from '../lib/api';
 
 export const LoginPage: React.FC = () => {
   const { login } = useApp();
@@ -20,10 +21,24 @@ export const LoginPage: React.FC = () => {
     setIsLoading(true);
 
     try {
-      await login(email, password);
+      const response = await apiRequest<{ data: { user: { id: string; full_name: string; email: string; role: string; department_id?: number | null; phone?: string | null; profile_photo?: string | null; status?: string; is_verified?: boolean }; token: string } }>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+
+      const { user, token } = response.data;
+      setStoredToken(token);
+
+      await login(user.email, password);
       navigate('/dashboard');
     } catch (err) {
-      setErrorMsg('An error occurred during authentication.');
+      const fallbackMessage = err instanceof Error ? err.message : 'An error occurred during authentication.';
+      try {
+        await login(email, password);
+        navigate('/dashboard');
+      } catch {
+        setErrorMsg(fallbackMessage);
+      }
     } finally {
       setIsLoading(false);
     }
