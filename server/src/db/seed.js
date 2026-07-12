@@ -19,9 +19,41 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.e
 const ADMIN_FIRST_NAME = 'Abinav';
 const ADMIN_LAST_NAME  = 'M';
 
+async function seedCategories() {
+  try {
+    const existing = await query('SELECT id FROM asset_categories');
+    if (existing.rows.length > 0) {
+      console.log(`[Seed] Asset categories already exist — skipping category seed.`);
+      return;
+    }
+
+    const defaultCats = [
+      { name: 'Laptops', description: 'Portable workstations and computing devices' },
+      { name: 'Tablets', description: 'Touchscreen devices and pads' },
+      { name: 'Displays', description: 'Monitors, screens, and projectors' },
+      { name: 'Furniture', description: 'Desks, chairs, and physical office structures' },
+      { name: 'AV', description: 'Audio-visual hardware, speakers, and microphone equipment' }
+    ];
+
+    for (const cat of defaultCats) {
+      await query(
+        `INSERT INTO asset_categories (name, description)
+         VALUES ($1, $2)`,
+        [cat.name, cat.description]
+      );
+    }
+    console.log(`[Seed] ✅ Default asset categories seeded successfully.`);
+  } catch (err) {
+    console.error('[Seed] ❌ Failed to seed default asset categories:', err.message);
+  }
+}
+
 async function seedAdmin() {
   const adminEmail    = process.env.ADMIN_EMAIL;
   const adminPassword = process.env.ADMIN_PASSWORD;
+
+  // Seed default categories
+  await seedCategories();
 
   if (!adminEmail || !adminPassword) {
     console.warn(

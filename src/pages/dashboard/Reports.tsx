@@ -175,7 +175,7 @@ export const Reports: React.FC = () => {
         {/* Chart 4 */}
         <Card title="Maintenance Operations Density" subtitle="Calendar frequency of logged hardware checks and resolution actions">
           <div style={{ padding: '12px 0' }}>
-            <Heatmap />
+            <Heatmap data={maintenanceTickets} />
           </div>
         </Card>
       </div>

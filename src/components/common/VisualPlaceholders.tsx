@@ -256,19 +256,58 @@ export const DonutChart: React.FC<{ data?: { label: string; value: number; color
   );
 };
 
-export const Heatmap: React.FC = () => {
-  // Generate random cells for 7 days x 15 weeks
+export const Heatmap: React.FC<{ data?: MaintenanceTicket[] }> = ({ data = [] }) => {
   const rows = 7;
   const cols = 15;
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+  // Map tickets to reported dates
+  const ticketCounts: { [dateStr: string]: number } = {};
+  data.forEach((ticket) => {
+    if (ticket.reportedDate) {
+      ticketCounts[ticket.reportedDate] = (ticketCounts[ticket.reportedDate] || 0) + 1;
+    }
+  });
+
+  // Establish a 15-week timeline ending on the current week.
+  const today = new Date();
+  const currentDayOfWeek = today.getDay(); // 0 is Sun, 1 is Mon, ..., 6 is Sat
+  const dayOffset = currentDayOfWeek === 0 ? 6 : currentDayOfWeek - 1;
+
+  // Monday of the current week
+  const currentMonday = new Date(today);
+  currentMonday.setDate(today.getDate() - dayOffset);
+  currentMonday.setHours(0, 0, 0, 0);
+
+  // Monday of 14 weeks ago (start of column 0)
+  const startMonday = new Date(currentMonday);
+  startMonday.setDate(currentMonday.getDate() - 14 * 7);
+
   const getCellColor = (val: number) => {
     if (val === 0) return 'rgba(255, 255, 255, 0.02)';
-    if (val === 1) return 'rgba(124, 58, 237, 0.15)';
-    if (val === 2) return 'rgba(124, 58, 237, 0.4)';
-    if (val === 3) return 'rgba(124, 58, 237, 0.65)';
+    if (val === 1) return 'rgba(124, 58, 237, 0.2)';
+    if (val === 2) return 'rgba(124, 58, 237, 0.45)';
+    if (val === 3) return 'rgba(124, 58, 237, 0.7)';
     return 'var(--primary)';
   };
+
+  // Helper to format date relative to column and row indices
+  const getCellDate = (c: number, r: number) => {
+    const d = new Date(startMonday);
+    d.setDate(startMonday.getDate() + c * 7 + r);
+    return d;
+  };
+
+  const getMonthLabel = (colIndex: number) => {
+    const d = new Date(startMonday);
+    d.setDate(startMonday.getDate() + colIndex * 7);
+    return d.toLocaleString('default', { month: 'short' });
+  };
+
+  // Select three evenly-spaced columns to show month labels (e.g., col 1, col 7, col 13)
+  const label1 = getMonthLabel(1);
+  const label2 = getMonthLabel(7);
+  const label3 = getMonthLabel(13);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', overflowX: 'auto', paddingBottom: '8px' }}>
@@ -285,17 +324,19 @@ export const Heatmap: React.FC = () => {
         {/* Heatmap grid */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           {/* Top months label mock */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--text-muted)', paddingBottom: '4px', paddingLeft: '2px' }}>
-            <span>May</span>
-            <span>Jun</span>
-            <span>Jul</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--text-muted)', paddingBottom: '4px', paddingLeft: '2px', width: '266px' }}>
+            <span>{label1}</span>
+            <span>{label2}</span>
+            <span>{label3}</span>
           </div>
 
           <div style={{ display: 'flex', gap: '4px' }}>
             {Array.from({ length: cols }).map((_, c) => (
               <div key={c} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 {Array.from({ length: rows }).map((_, r) => {
-                  const val = Math.floor(Math.random() * 5); // 0 to 4 intensity
+                  const cellDate = getCellDate(c, r);
+                  const dateStr = cellDate.toISOString().split('T')[0];
+                  const count = ticketCounts[dateStr] || 0;
                   return (
                     <div
                       key={r}
@@ -303,11 +344,11 @@ export const Heatmap: React.FC = () => {
                         width: '14px',
                         height: '14px',
                         borderRadius: '3px',
-                        backgroundColor: getCellColor(val),
+                        backgroundColor: getCellColor(count),
                         border: '1px solid rgba(255, 255, 255, 0.02)',
                         transition: 'var(--transition)',
                       }}
-                      title={`Activity level: ${val}`}
+                      title={`${dateStr}: ${count} tickets`}
                     />
                   );
                 })}
@@ -322,7 +363,8 @@ export const Heatmap: React.FC = () => {
         <span>Less</span>
         <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'rgba(255,255,255,0.02)' }} />
         <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'rgba(124, 58, 237, 0.2)' }} />
-        <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'rgba(124, 58, 237, 0.5)' }} />
+        <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'rgba(124, 58, 237, 0.45)' }} />
+        <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'rgba(124, 58, 237, 0.7)' }} />
         <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'var(--primary)' }} />
         <span>More</span>
       </div>
