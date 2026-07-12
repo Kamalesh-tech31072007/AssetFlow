@@ -1,101 +1,74 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useApp, Asset, User } from '../../context/AppContext';
+import { useApp, Asset } from '../../context/AppContext';
 import { Card } from '../../components/common/Card';
 import { Table } from '../../components/common/Table';
 import { Button } from '../../components/common/Button';
 import { SearchBar } from '../../components/common/SearchBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Drawer } from '../../components/common/Drawer';
-import { Badge } from '../../components/common/Badge';
 import { Alert } from '../../components/common/Alert';
+import { Modal } from '../../components/common/Modal';
 import { AllocationTimeline } from '../../components/common/VisualPlaceholders';
-import { PlusCircle, QrCode, FileSpreadsheet, Eye } from 'lucide-react';
+import { PlusCircle, QrCode, FileSpreadsheet, Building, Tag } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 
-const allocationSchema = z.object({
-  assigneeId: z.string().min(1, 'Please select an employee.'),
-  dueDate: z.string().min(1, 'Please specify a return due date.'),
+const categorySchema = z.object({
+  name: z.string().min(2, 'Category name must be at least 2 characters.'),
+  description: z.string().optional(),
+  skuPrefix: z.string().optional(),
+  totalUnits: z.number().int().min(0).optional(),
 });
 
-type AllocationFormValues = z.infer<typeof allocationSchema>;
+type CategoryFormValues = z.infer<typeof categorySchema>;
 
 export const AssetDirectory: React.FC = () => {
-  const { assets, users, allocateAsset, returnAsset } = useApp();
+  const { assets, allocations, categories, createCategory } = useApp();
   const navigate = useNavigate();
 
   const [searchVal, setSearchVal] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-
-  // Drawer States
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
-  const [isAllocating, setIsAllocating] = useState(false);
+  const [isCreateCategoryOpen, setIsCreateCategoryOpen] = useState(false);
 
-  // React Hook Form for Allocation
   const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<AllocationFormValues>({
-    resolver: zodResolver(allocationSchema),
+    register: registerCat,
+    handleSubmit: handleCatSubmit,
+    reset: resetCat,
+    formState: { errors: catErrors, isSubmitting: isSubmittingCat },
+  } = useForm<CategoryFormValues>({
+    resolver: zodResolver(categorySchema),
     defaultValues: {
-      assigneeId: '',
-      dueDate: '',
+      name: '',
+      description: '',
+      skuPrefix: '',
+      totalUnits: 0,
     },
   });
 
-  // Filtering Logic
-  const categories = ['All', ...new Set(assets.map((a) => a.category))];
+  const getActiveDeptAllocation = (categoryId?: string) =>
+    allocations.find((al) => al.categoryId === categoryId && al.status === 'Active');
+
+  const categoryNames = ['All', ...Array.from(new Set(assets.map((a) => a.category)))];
 
   const filteredAssets = assets.filter((a) => {
-    const matchesSearch =
-      a.name.toLowerCase().includes(searchVal.toLowerCase()) || a.sku.toLowerCase().includes(searchVal.toLowerCase());
-    const matchesCategory = selectedCategory === 'All' || a.category === selectedCategory;
-    return matchesSearch && matchesCategory;
+    const matchSearch =
+      a.name.toLowerCase().includes(searchVal.toLowerCase()) ||
+      a.sku.toLowerCase().includes(searchVal.toLowerCase());
+    const matchCat = selectedCategory === 'All' || a.category === selectedCategory;
+    return matchSearch && matchCat;
   });
+
+  const totalCategoryUnits = categories.reduce((sum, cat) => sum + (Number(cat.totalUnits) || 0), 0);
+  const totalAvailableUnits = categories.reduce((sum, cat) => sum + (Number(cat.availableCount) || 0), 0);
+  const totalAllocatedUnits = categories.reduce((sum, cat) => sum + (Number(cat.allocatedUnits) || 0), 0);
 
   const handleRowClick = (asset: Asset) => {
     setSelectedAsset(asset);
     setIsDrawerOpen(true);
-    setIsAllocating(false);
-    reset({
-      assigneeId: '',
-      dueDate: '',
-    });
-  };
-
-  const handleAllocateSubmit = async (values: AllocationFormValues) => {
-    if (selectedAsset) {
-      try {
-        await allocateAsset(selectedAsset.id, values.assigneeId, values.dueDate);
-        alert(`Asset successfully assigned to user.`);
-        
-        // Refresh local drawer state
-        const updatedAsset = assets.find((a) => a.id === selectedAsset.id);
-        if (updatedAsset) setSelectedAsset(updatedAsset);
-        setIsAllocating(false);
-        reset();
-      } catch (err: any) {
-        alert('Failed to allocate asset: ' + err.message);
-      }
-    }
-  };
-
-  const handleReturnAsset = async () => {
-    if (selectedAsset && window.confirm('Confirm returning this asset back to general inventory?')) {
-      try {
-        await returnAsset(selectedAsset.id);
-        const updatedAsset = assets.find((a) => a.id === selectedAsset.id);
-        if (updatedAsset) setSelectedAsset(updatedAsset);
-        alert('Asset returned successfully.');
-      } catch (err: any) {
-        alert('Failed to return asset: ' + err.message);
-      }
-    }
   };
 
   const handleExportCSV = () => {
@@ -103,7 +76,7 @@ export const AssetDirectory: React.FC = () => {
       alert('No assets registered to export.');
       return;
     }
-    const headers = ['ID', 'Asset Name', 'Category', 'SKU', 'Status', 'Location', 'Procurement Date', 'Cost (USD)'];
+    const headers = ['ID', 'Asset Name', 'Category', 'SKU', 'Status', 'Location', 'Procurement Date', 'Cost (USD)', 'Dept Allocated'];
     const rows = assets.map((a) => [
       a.id,
       `"${a.name.replace(/"/g, '""')}"`,
@@ -113,6 +86,7 @@ export const AssetDirectory: React.FC = () => {
       `"${a.location.replace(/"/g, '""')}"`,
       a.purchaseDate,
       a.cost,
+      a.allocatedDeptName || 'N/A',
     ]);
 
     const csvContent =
@@ -127,15 +101,30 @@ export const AssetDirectory: React.FC = () => {
     document.body.removeChild(link);
   };
 
+  const onCreateCategorySubmit = async (values: CategoryFormValues) => {
+    await createCategory({
+      name: values.name,
+      description: values.description,
+      skuPrefix: values.skuPrefix || undefined,
+      totalUnits: values.totalUnits || undefined,
+    });
+    setIsCreateCategoryOpen(false);
+    resetCat();
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Corporate Asset Directory</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Audited listing of hardware configurations, allocations, and operations.</p>
+          <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>
+            Audited listing of all hardware assets, their statuses, and department allocations.
+          </p>
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
+          <Button variant="secondary" onClick={() => setIsCreateCategoryOpen(true)} leftIcon={<Tag size={16} />}>
+            Create Category
+          </Button>
           <Button variant="secondary" onClick={handleExportCSV} leftIcon={<FileSpreadsheet size={16} />}>
             Export Inventory
           </Button>
@@ -145,7 +134,13 @@ export const AssetDirectory: React.FC = () => {
         </div>
       </div>
 
-      {/* Toolbar Filter Controls */}
+      <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+        <span>Categories: {categories.length}</span>
+        <span>Total Units: {totalCategoryUnits}</span>
+        <span>Available: {totalAvailableUnits}</span>
+        <span>Allocated: {totalAllocatedUnits}</span>
+      </div>
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
         <SearchBar
           value={searchVal}
@@ -153,9 +148,8 @@ export const AssetDirectory: React.FC = () => {
           placeholder="Filter by name or SKU..."
         />
 
-        {/* Category Filters */}
         <div style={{ display: 'flex', gap: '8px', overflowX: 'auto' }}>
-          {categories.map((cat) => (
+          {categoryNames.map((cat) => (
             <Button
               key={cat}
               variant={selectedCategory === cat ? 'primary' : 'secondary'}
@@ -168,8 +162,7 @@ export const AssetDirectory: React.FC = () => {
         </div>
       </div>
 
-      {/* Main List Table */}
-      <Card title="Active Hardware Inventory" subtitle="List of equipment configured in local departments.">
+      <Card title="Active Hardware Inventory" subtitle="List of all registered assets with allocation status.">
         {filteredAssets.length === 0 ? (
           <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
             No assets registered.
@@ -177,19 +170,26 @@ export const AssetDirectory: React.FC = () => {
         ) : (
           <Table
             columns={[
-              { header: 'Asset SKU Code', accessor: (row) => <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{row.sku}</span> },
-              { header: 'Asset Reference Name', accessor: 'name' },
-              { header: 'Catalog Category', accessor: 'category' },
-              { header: 'Location Gutter', accessor: 'location' },
+              { header: 'SKU Code', accessor: (row) => <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{row.sku}</span> },
+              { header: 'Asset Name', accessor: 'name' },
+              { header: 'Category', accessor: 'category' },
+              { header: 'Location', accessor: 'location' },
               {
-                header: 'Operations Status',
+                header: 'Department',
+                accessor: (row) =>
+                  row.allocatedDeptName
+                    ? <span style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '0.8rem' }}>{row.allocatedDeptName}</span>
+                    : <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>—</span>,
+              },
+              {
+                header: 'Status',
                 accessor: (row) => <StatusBadge status={row.status} />,
               },
               {
-                header: 'Custodian Action',
+                header: 'Actions',
                 accessor: (row) => (
                   <Button variant="ghost" size="sm" onClick={() => handleRowClick(row)}>
-                    Manage Asset
+                    View Details
                   </Button>
                 ),
               },
@@ -199,119 +199,173 @@ export const AssetDirectory: React.FC = () => {
         )}
       </Card>
 
-      {/* Details/Allocation Side Drawer */}
-      <Drawer isOpen={isDrawerOpen} onClose={() => setIsDrawerOpen(false)} title="Equipment custody operations">
-        {selectedAsset && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', padding: '20px 0' }}>
-            {/* Asset Header Info */}
-            <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', display: 'grid', placeContent: 'center', color: 'var(--primary)' }}>
-                <QrCode size={24} />
-              </div>
-              <div>
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{selectedAsset.name}</h4>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{selectedAsset.sku}</span>
-              </div>
-            </div>
-
-            {/* Metrics */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', fontSize: '0.85rem' }}>
-              <div>
-                <span style={{ color: 'var(--text-muted)' }}>Location Area:</span>
-                <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.location}</p>
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-muted)' }}>Asset Category:</span>
-                <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.category}</p>
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-muted)' }}>Purchase Value:</span>
-                <p style={{ fontWeight: 600, marginTop: '2px' }}>${selectedAsset.cost.toLocaleString()}</p>
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-muted)' }}>Operations Status:</span>
-                <div style={{ marginTop: '2px' }}><StatusBadge status={selectedAsset.status} /></div>
-              </div>
-            </div>
-
-            {/* Allocation state */}
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '20px' }}>
-              <h5 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px' }}>Custodian Overrides</h5>
-
-              {selectedAsset.status === 'Allocated' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <Alert variant="success">
-                    Currently allocated to:{' '}
-                    <strong>
-                      {users.find((u) => u.id === selectedAsset.assignedTo)?.firstName}{' '}
-                      {users.find((u) => u.id === selectedAsset.assignedTo)?.lastName}
-                    </strong>
-                  </Alert>
-                  <Button variant="danger" size="sm" onClick={handleReturnAsset}>
-                    Deallocate & Return Asset
-                  </Button>
+      <Drawer isOpen={isDrawerOpen} onClose={() => setIsDrawerOpen(false)} title="Asset Details">
+        {selectedAsset && (() => {
+          const activeAlloc = getActiveDeptAllocation(selectedAsset.categoryId);
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', padding: '20px 0' }}>
+              <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', display: 'grid', placeContent: 'center', color: 'var(--primary)' }}>
+                  <QrCode size={24} />
                 </div>
-              ) : selectedAsset.status === 'Available' ? (
-                !isAllocating ? (
-                  <Button variant="primary" size="sm" onClick={() => setIsAllocating(true)}>
-                    Allocate to Custodian
-                  </Button>
+                <div>
+                  <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{selectedAsset.name}</h4>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{selectedAsset.sku}</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', fontSize: '0.85rem' }}>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Location:</span>
+                  <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.location || '—'}</p>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Category:</span>
+                  <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.category}</p>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Purchase Value:</span>
+                  <p style={{ fontWeight: 600, marginTop: '2px' }}>${selectedAsset.cost.toLocaleString()}</p>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Purchase Date:</span>
+                  <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.purchaseDate || '—'}</p>
+                </div>
+                {selectedAsset.vendor && (
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Vendor:</span>
+                    <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.vendor}</p>
+                  </div>
+                )}
+                {selectedAsset.warrantyExpiry && (
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Warranty Expiry:</span>
+                    <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.warrantyExpiry}</p>
+                  </div>
+                )}
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Status:</span>
+                  <div style={{ marginTop: '4px' }}><StatusBadge status={selectedAsset.status} /></div>
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '20px' }}>
+                <h5 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px' }}>Department Allocation</h5>
+
+                {activeAlloc ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <Alert variant="success">
+                      Currently allocated to department: <strong>{activeAlloc.departmentName}</strong>
+                    </Alert>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      <p>Allocated on: {activeAlloc.allocatedAt}</p>
+                      <p style={{ marginTop: '4px' }}>Allocated units: {activeAlloc.allocatedUnits}</p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => { setIsDrawerOpen(false); navigate('/dashboard/allocations'); }}
+                    >
+                      <Building size={14} />
+                      Manage in Allocation Module
+                    </Button>
+                  </div>
+                ) : selectedAsset.status === 'Available' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                      This asset is available and can be allocated to a department.
+                    </p>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => { setIsDrawerOpen(false); navigate('/dashboard/allocations'); }}
+                    >
+                      <Building size={14} />
+                      Allocate to Department
+                    </Button>
+                  </div>
                 ) : (
-                  <form onSubmit={handleSubmit(handleAllocateSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="assignee-select">Assign to Employee</label>
-                      <select
-                        id="assignee-select"
-                        {...register('assigneeId')}
-                        className="form-input"
-                        style={{ background: 'var(--sidebar-bg)' }}
-                      >
-                        <option value="">Choose Employee...</option>
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.firstName} {u.lastName} ({u.role})
-                          </option>
-                        ))}
-                      </select>
-                      {errors.assigneeId && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.assigneeId.message}</p>}
-                    </div>
+                  <Alert variant="warning">
+                    Asset is currently <strong>{selectedAsset.status}</strong>. Allocation not available.
+                  </Alert>
+                )}
+              </div>
 
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="due-date">Due Return Date</label>
-                      <input
-                        id="due-date"
-                        type="date"
-                        {...register('dueDate')}
-                        className="form-input"
-                      />
-                      {errors.dueDate && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.dueDate.message}</p>}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <Button variant="secondary" size="sm" type="button" onClick={() => setIsAllocating(false)} style={{ flex: 1 }}>
-                        Cancel
-                      </Button>
-                      <Button variant="primary" size="sm" type="submit" isLoading={isSubmitting} style={{ flex: 1 }}>
-                        Confirm Assign
-                      </Button>
-                    </div>
-                  </form>
-                )
-              ) : (
-                <Alert variant="warning">
-                  Asset is currently {selectedAsset.status}. Deallocations and assignments are suspended.
-                </Alert>
-              )}
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '20px' }}>
+                <h5 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '16px' }}>Allocation History</h5>
+                <AllocationTimeline assetId={selectedAsset.id} />
+              </div>
             </div>
+          );
+        })()}
+      </Drawer>
 
-            {/* History logs timeline */}
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '20px' }}>
-              <h5 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '16px' }}>Allocation History Logs</h5>
-              <AllocationTimeline assetId={selectedAsset.id} />
+      <Modal
+        isOpen={isCreateCategoryOpen}
+        onClose={() => setIsCreateCategoryOpen(false)}
+        title="Create New Asset Category"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setIsCreateCategoryOpen(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleCatSubmit(onCreateCategorySubmit)} isLoading={isSubmittingCat}>Create Category</Button>
+          </>
+        }
+      >
+        <form onSubmit={handleCatSubmit(onCreateCategorySubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="cat-name">Category Name</label>
+            <div style={{ position: 'relative' }}>
+              <Tag size={16} style={{ position: 'absolute', left: '12px', top: '14px', color: 'var(--text-muted)' }} />
+              <input
+                id="cat-name"
+                type="text"
+                placeholder="e.g. Laptop"
+                {...registerCat('name')}
+                className="form-input"
+                style={{ paddingLeft: '40px', width: '100%' }}
+              />
+            </div>
+            {catErrors.name && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{catErrors.name.message}</p>}
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="cat-desc">Description</label>
+            <textarea
+              id="cat-desc"
+              placeholder="e.g. Dell laptops"
+              {...registerCat('description')}
+              className="form-input"
+              style={{ width: '100%', minHeight: '70px', padding: '12px' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="cat-sku-prefix">SKU Prefix</label>
+              <input
+                id="cat-sku-prefix"
+                type="text"
+                placeholder="e.g. LAP"
+                {...registerCat('skuPrefix')}
+                className="form-input"
+                style={{ width: '100%', textTransform: 'uppercase' }}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="cat-total-units">Total Units</label>
+              <input
+                id="cat-total-units"
+                type="number"
+                min={0}
+                placeholder="e.g. 50"
+                {...registerCat('totalUnits', { valueAsNumber: true })}
+                className="form-input"
+                style={{ width: '100%' }}
+              />
             </div>
           </div>
-        )}
-      </Drawer>
+        </form>
+      </Modal>
     </div>
   );
 };

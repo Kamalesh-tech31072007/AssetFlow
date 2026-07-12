@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Calendar as CalendarIcon, Clock, ChevronLeft, ChevronRight, User, Settings, ArrowRight, Play, Check } from 'lucide-react';
-import { useApp, MaintenanceTicket } from '../../context/AppContext';
+import { useApp } from '../../context/AppContext';
 
 // ==========================================
 // 1. DYNAMIC SVG CHARTS
@@ -256,7 +256,7 @@ export const DonutChart: React.FC<{ data?: { label: string; value: number; color
   );
 };
 
-export const Heatmap: React.FC<{ data?: MaintenanceTicket[] }> = ({ data = [] }) => {
+export const Heatmap: React.FC<{ data?: any[] }> = ({ data = [] }) => {
   const rows = 7;
   const cols = 15;
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -489,111 +489,36 @@ export const BookingCalendar: React.FC = () => {
 // ==========================================
 
 export const KanbanBoard: React.FC = () => {
-  const { maintenanceTickets, updateMaintenanceStatus } = useApp();
-
-  const columns: { id: MaintenanceTicket['status']; label: string; color: string }[] = [
-    { id: 'Pending', label: 'Pending Request', color: 'var(--text-muted)' },
-    { id: 'Approved', label: 'Approved', color: 'var(--info)' },
-    { id: 'Assigned', label: 'Assigned', color: 'var(--warning)' },
+  // Maintenance module removed — static placeholder
+  const columns = [
+    { id: 'Pending', label: 'Pending', color: 'var(--text-muted)' },
     { id: 'In Progress', label: 'In Progress', color: 'var(--primary)' },
     { id: 'Resolved', label: 'Resolved', color: 'var(--success)' },
   ];
 
-  const advanceTicket = (ticketId: string, currentStatus: MaintenanceTicket['status']) => {
-    const statusFlow: MaintenanceTicket['status'][] = ['Pending', 'Approved', 'Assigned', 'In Progress', 'Resolved'];
-    const nextIdx = statusFlow.indexOf(currentStatus) + 1;
-    if (nextIdx < statusFlow.length) {
-      updateMaintenanceStatus(ticketId, statusFlow[nextIdx]);
-    }
-  };
-
   return (
     <div className="kanban-grid">
-      {columns.map((col) => {
-        const colTickets = maintenanceTickets.filter((t) => t.status === col.id);
-
-        return (
-          <div key={col.id} className="kanban-col">
-            {/* Column Header */}
-            <div className="kanban-col-header">
-              <h4 style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: col.color }} />
-                {col.label}
-              </h4>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '9999px' }}>
-                {colTickets.length}
-              </span>
-            </div>
-
-            {/* Column Cards */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {colTickets.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '30px 10px', fontSize: '0.75rem', color: 'var(--text-muted)', border: '1px dashed rgba(255,255,255,0.03)', borderRadius: '6px' }}>
-                  No items
-                </div>
-              ) : (
-                colTickets.map((t) => (
-                  <div key={t.id} className="kanban-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--primary)', fontWeight: 600 }}>{t.id}</span>
-                      <span style={{
-                        fontSize: '0.6rem',
-                        padding: '1px 5px',
-                        borderRadius: '3px',
-                        background: t.priority === 'High' ? 'var(--danger-light)' : t.priority === 'Medium' ? 'var(--warning-light)' : 'rgba(255,255,255,0.05)',
-                        color: t.priority === 'High' ? '#f87171' : t.priority === 'Medium' ? '#fbbf24' : 'var(--text-secondary)',
-                      }}>
-                        {t.priority}
-                      </span>
-                    </div>
-
-                    <h5 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
-                      {t.assetName}
-                    </h5>
-                    
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', overflow: 'hidden', marginBottom: '12px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const }}>
-                      {t.issue}
-                    </p>
-
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.04)', paddingTop: '8px' }}>
-                      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <Clock size={10} /> {t.reportedDate}
-                      </span>
-
-                      {t.status !== 'Resolved' && (
-                        <button
-                          onClick={() => advanceTicket(t.id, t.status)}
-                          style={{
-                            background: 'rgba(124, 58, 237, 0.1)',
-                            border: '1px solid rgba(124, 58, 237, 0.2)',
-                            color: '#c084fc',
-                            fontSize: '0.65rem',
-                            padding: '4px 8px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontWeight: 600,
-                            transition: 'var(--transition)',
-                          }}
-                          onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = 'white'; }}
-                          onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(124, 58, 237, 0.1)'; e.currentTarget.style.color = '#c084fc'; }}
-                        >
-                          Next <ArrowRight size={10} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+      {columns.map((col) => (
+        <div key={col.id} className="kanban-col">
+          <div className="kanban-col-header">
+            <h4 style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: col.color }} />
+              {col.label}
+            </h4>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '9999px' }}>
+              0
+            </span>
           </div>
-        );
-      })}
+          <div style={{ textAlign: 'center', padding: '30px 10px', fontSize: '0.75rem', color: 'var(--text-muted)', border: '1px dashed rgba(255,255,255,0.03)', borderRadius: '6px' }}>
+            No items
+          </div>
+        </div>
+      ))}
     </div>
   );
 };
+
+
 
 // ==========================================
 // 4. TIMELINE PLACEHOLDER

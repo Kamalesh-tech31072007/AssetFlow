@@ -26,14 +26,10 @@ const authRoutes         = require('./routes/auth');
 const userRoutes         = require('./routes/users');
 const assetRoutes        = require('./routes/assets');
 const allocationRoutes   = require('./routes/allocations');
-const bookingRoutes      = require('./routes/bookings');
-const maintenanceRoutes  = require('./routes/maintenance');
-const auditRoutes        = require('./routes/audit');
 const notificationRoutes = require('./routes/notifications');
 const activityRoutes     = require('./routes/activity');
 const departmentRoutes   = require('./routes/departments');
 const categoryRoutes     = require('./routes/categories');
-const requestRoutes      = require('./routes/requests');
 
 const app  = express();
 const PORT = process.env.PORT || 5000;
@@ -65,14 +61,10 @@ app.use('/api/auth',          authRoutes);
 app.use('/api/users',         userRoutes);
 app.use('/api/assets',        assetRoutes);
 app.use('/api/allocations',   allocationRoutes);
-app.use('/api/bookings',      bookingRoutes);
-app.use('/api/maintenance',   maintenanceRoutes);
-app.use('/api/audit',         auditRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/activity-logs', activityRoutes);
 app.use('/api/departments',   departmentRoutes);
 app.use('/api/categories',    categoryRoutes);
-app.use('/api/requests',      requestRoutes);
 
 // ─── Health Check ─────────────────────────────────────────────────
 
@@ -125,7 +117,7 @@ async function startServer() {
     console.warn('[Startup] Admin seed failed (non-fatal):', err.message);
   }
 
-  // 3. Start listening
+  // 4. Start listening
   app.listen(PORT, () => {
     console.log('');
     console.log('╔══════════════════════════════════════════════╗');

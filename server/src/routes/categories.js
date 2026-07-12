@@ -1,3 +1,11 @@
+/**
+ * AssetFlow ERP — Asset Categories Routes
+ * GET    /api/categories         — list all categories
+ * POST   /api/categories         — create (ADMIN)
+ * PATCH  /api/categories/:id     — update (ADMIN)
+ * DELETE /api/categories/:id     — soft-delete (ADMIN)
+ */
+
 const express = require('express');
 const { query } = require('../db/pool');
 const { authenticate, requireRole } = require('../middleware/auth');
@@ -14,11 +22,13 @@ const logActivity = async (userId, email, action, details, req) => {
   } catch (_) {}
 };
 
-// GET all categories
+// ─── GET /api/categories ──────────────────────────────────────────
 router.get('/', authenticate, async (req, res) => {
   try {
     const result = await query(
-      `SELECT ac.*, (SELECT COUNT(*) FROM assets WHERE category_id = ac.id AND deleted_at IS NULL) AS asset_count
+      `SELECT ac.*,
+              (SELECT COUNT(*) FROM assets WHERE category_id = ac.id AND deleted_at IS NULL) AS asset_count,
+              COALESCE(ac.available_units, 0) AS available_count
        FROM asset_categories ac
        WHERE ac.deleted_at IS NULL
        ORDER BY ac.name ASC`
@@ -30,11 +40,15 @@ router.get('/', authenticate, async (req, res) => {
   }
 });
 
-// POST — create category (Admin only)
+// ─── POST /api/categories ─────────────────────────────────────────
 router.post('/', authenticate, requireRole('ADMIN'), async (req, res) => {
-  const { name, description } = req.body;
+  const { name, description, skuPrefix, totalUnits } = req.body;
   if (!name) {
     return res.status(400).json({ error: 'Category name is required.' });
+  }
+  const normalizedTotalUnits = Number(totalUnits || 0);
+  if (!Number.isInteger(normalizedTotalUnits) || normalizedTotalUnits < 0) {
+    return res.status(400).json({ error: 'Total units must be a whole number greater than or equal to 0.' });
   }
 
   try {
@@ -45,9 +59,9 @@ router.post('/', authenticate, requireRole('ADMIN'), async (req, res) => {
     }
 
     const result = await query(
-      `INSERT INTO asset_categories (name, description)
-       VALUES ($1, $2) RETURNING *`,
-      [name, description || null]
+      `INSERT INTO asset_categories (name, description, sku_prefix, total_units, allocated_units, available_units)
+       VALUES ($1, $2, $3, $4, 0, $4) RETURNING *`,
+      [name, description || null, skuPrefix || null, normalizedTotalUnits]
     );
     const cat = result.rows[0];
     await logActivity(req.user.id, req.user.email, 'CATEGORY_CREATED', `Created asset category: ${name}`, req);
@@ -58,10 +72,15 @@ router.post('/', authenticate, requireRole('ADMIN'), async (req, res) => {
   }
 });
 
-// PATCH — update category (Admin only)
+// ─── PATCH /api/categories/:id ────────────────────────────────────
 router.patch('/:id', authenticate, requireRole('ADMIN'), async (req, res) => {
-  const { name, description } = req.body;
+  const { name, description, skuPrefix, totalUnits } = req.body;
   try {
+    const normalizedTotalUnits = totalUnits === undefined ? undefined : Number(totalUnits);
+    if (normalizedTotalUnits !== undefined && (!Number.isInteger(normalizedTotalUnits) || normalizedTotalUnits < 0)) {
+      return res.status(400).json({ error: 'Total units must be a whole number greater than or equal to 0.' });
+    }
+
     if (name) {
       const dup = await query('SELECT id FROM asset_categories WHERE name = $1 AND id <> $2 AND deleted_at IS NULL', [name, req.params.id]);
       if (dup.rows.length > 0) {
@@ -69,13 +88,29 @@ router.patch('/:id', authenticate, requireRole('ADMIN'), async (req, res) => {
       }
     }
 
+    if (normalizedTotalUnits !== undefined) {
+      const current = await query(
+        `SELECT COALESCE(allocated_units, 0)::INT AS allocated_units
+         FROM asset_categories
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [req.params.id]
+      );
+      if (!current.rows.length) return res.status(404).json({ error: 'Category not found.' });
+      if (normalizedTotalUnits < Number(current.rows[0].allocated_units)) {
+        return res.status(400).json({ error: 'Total units cannot be less than currently allocated units.' });
+      }
+    }
+
     const result = await query(
       `UPDATE asset_categories
        SET name = COALESCE($1, name),
            description = COALESCE($2, description),
+           sku_prefix = COALESCE($3, sku_prefix),
+           total_units = COALESCE($4, total_units),
+           available_units = GREATEST(COALESCE($4, total_units) - COALESCE(allocated_units, 0), 0),
            updated_at = NOW()
-       WHERE id = $3 AND deleted_at IS NULL RETURNING *`,
-      [name, description, req.params.id]
+       WHERE id = $5 AND deleted_at IS NULL RETURNING *`,
+      [name, description, skuPrefix, normalizedTotalUnits, req.params.id]
     );
     if (!result.rows.length) {
       return res.status(404).json({ error: 'Category not found.' });
@@ -89,7 +124,7 @@ router.patch('/:id', authenticate, requireRole('ADMIN'), async (req, res) => {
   }
 });
 
-// DELETE — delete category (Admin only)
+// ─── DELETE /api/categories/:id ───────────────────────────────────
 router.delete('/:id', authenticate, requireRole('ADMIN'), async (req, res) => {
   try {
     const result = await query(

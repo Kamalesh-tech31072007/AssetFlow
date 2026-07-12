@@ -1,5 +1,9 @@
 /**
- * AssetFlow — Allocation & Transfer Routes
+ * AssetFlow ERP - Department Category Allocation Routes
+ * GET    /api/allocations
+ * POST   /api/allocations
+ * POST   /api/allocations/return/:id
+ * GET    /api/allocations/summary
  */
 
 const express = require('express');
@@ -14,83 +18,223 @@ const logActivity = async (userId, email, action, details, entityId, req) => {
     await query(
       `INSERT INTO activity_logs (user_id, user_email, action, details, entity_type, entity_id, ip_address)
        VALUES ($1,$2,$3,$4,'allocation',$5,$6)`,
-      [userId, email, action, details, entityId, req?.ip]
+      [userId, email, action, details, entityId || null, req?.ip || null]
     );
   } catch (_) {}
 };
 
-// ─── GET /api/allocations ─────────────────────────────────────────
-router.get('/', authenticate, async (req, res) => {
+const recalculateCategoryUnits = async (client, categoryId) => {
+  const result = await client.query(
+    `UPDATE asset_categories ac
+     SET allocated_units = COALESCE(alloc.units, 0),
+         available_units = GREATEST(COALESCE(ac.total_units, 0) - COALESCE(alloc.units, 0), 0),
+         updated_at = NOW()
+     FROM (
+       SELECT $1::uuid AS category_id,
+              COALESCE(SUM(allocated_units), 0)::INT AS units
+       FROM department_assets
+       WHERE category_id = $1
+     ) alloc
+     WHERE ac.id = alloc.category_id
+     RETURNING ac.*`,
+    [categoryId]
+  );
+
+  return result.rows[0];
+};
+
+// GET /api/allocations/summary
+router.get('/summary', authenticate, async (_req, res) => {
+  try {
+    const [totals, deptDist, catDist, monthlyTrend, deptCategory] = await Promise.all([
+      query(
+        `SELECT
+           (SELECT COUNT(*) FROM departments WHERE deleted_at IS NULL) AS total_departments,
+           (SELECT COUNT(*) FROM asset_categories WHERE deleted_at IS NULL) AS total_categories,
+           (SELECT COUNT(*) FROM assets WHERE deleted_at IS NULL) AS total_assets,
+           COALESCE(SUM(allocated_units), 0)::INT AS allocated_units,
+           COALESCE(SUM(available_units), 0)::INT AS available_units
+         FROM asset_categories
+         WHERE deleted_at IS NULL`
+      ),
+      query(
+        `SELECT d.name AS department_name,
+                COALESCE(SUM(da.allocated_units), 0)::INT AS allocated_units,
+                COALESCE(SUM(da.allocated_units), 0)::INT AS asset_count
+         FROM departments d
+         LEFT JOIN department_assets da ON da.department_id = d.id
+         WHERE d.deleted_at IS NULL
+         GROUP BY d.id, d.name
+         ORDER BY allocated_units DESC, d.name ASC`
+      ),
+      query(
+        `SELECT ac.name AS category_name,
+                COALESCE(ac.total_units, 0)::INT AS total_units,
+                COALESCE(ac.allocated_units, 0)::INT AS allocated_units,
+                COALESCE(ac.available_units, 0)::INT AS available_units
+         FROM asset_categories ac
+         WHERE ac.deleted_at IS NULL
+         ORDER BY allocated_units DESC, ac.name ASC`
+      ),
+      query(
+        `SELECT TO_CHAR(date_trunc('month', updated_at), 'Mon') AS month,
+                EXTRACT(MONTH FROM date_trunc('month', updated_at))::INT AS month_number,
+                COALESCE(SUM(allocated_units), 0)::INT AS allocated_units
+         FROM department_assets
+         WHERE allocated_units > 0
+           AND EXTRACT(YEAR FROM updated_at) = EXTRACT(YEAR FROM CURRENT_DATE)
+         GROUP BY date_trunc('month', updated_at)
+         ORDER BY date_trunc('month', updated_at)`
+      ),
+      query(
+        `SELECT d.name AS department_name,
+                ac.name AS category_name,
+                da.allocated_units::INT AS allocated_units
+         FROM department_assets da
+         JOIN departments d ON d.id = da.department_id
+         JOIN asset_categories ac ON ac.id = da.category_id
+         WHERE d.deleted_at IS NULL
+           AND ac.deleted_at IS NULL
+           AND da.allocated_units > 0
+         ORDER BY d.name ASC, ac.name ASC`
+      ),
+    ]);
+
+    const row = totals.rows[0] || {};
+    const totalAssets = Number(row.total_assets || 0);
+    const allocatedUnits = Number(row.allocated_units || 0);
+    const availableUnits = Number(row.available_units || 0);
+    const utilizationPercent = totalAssets > 0 ? Number(((allocatedUnits / totalAssets) * 100).toFixed(1)) : 0;
+
+    return res.json({
+      totalDepartments: Number(row.total_departments || 0),
+      totalCategories: Number(row.total_categories || 0),
+      totalAssets,
+      allocatedUnits,
+      availableUnits,
+      utilizationPercent,
+      allocatedAssets: allocatedUnits,
+      availableAssets: availableUnits,
+      activeDepartments: deptDist.rows.filter((d) => Number(d.allocated_units) > 0).length,
+      departmentDistribution: deptDist.rows,
+      categoryDistribution: catDist.rows,
+      monthlyAllocationTrend: monthlyTrend.rows,
+      departmentCategoryAllocation: deptCategory.rows,
+    });
+  } catch (err) {
+    console.error('[GET /allocations/summary]', err.message);
+    return res.status(500).json({ error: 'Failed to fetch summary.' });
+  }
+});
+
+// GET /api/allocations
+router.get('/', authenticate, async (_req, res) => {
   try {
     const result = await query(
-      `SELECT al.*, a.name AS asset_name, a.sku,
-              u.first_name || ' ' || u.last_name AS user_name, u.email AS user_email
-       FROM allocations al
-       JOIN assets a ON a.id = al.asset_id
-       JOIN users u ON u.id = al.user_id
-       ORDER BY al.created_at DESC`
+      `SELECT da.id,
+              da.department_id,
+              d.name AS department_name,
+              da.category_id,
+              ac.name AS category_name,
+              ac.sku_prefix,
+              ac.total_units::INT AS total_units,
+              ac.allocated_units::INT AS category_allocated_units,
+              ac.available_units::INT AS category_available_units,
+              da.allocated_units::INT AS allocated_units,
+              da.created_at,
+              da.updated_at
+       FROM department_assets da
+       JOIN departments d ON d.id = da.department_id
+       JOIN asset_categories ac ON ac.id = da.category_id
+       WHERE d.deleted_at IS NULL
+         AND ac.deleted_at IS NULL
+         AND da.allocated_units > 0
+       ORDER BY ac.name ASC, d.name ASC`
     );
     return res.json(result.rows);
   } catch (err) {
+    console.error('[GET /allocations]', err.message);
     return res.status(500).json({ error: 'Failed to fetch allocations.' });
   }
 });
 
-// ─── POST /api/allocations — Allocate asset to user ──────────────
+// POST /api/allocations
 router.post(
   '/',
   authenticate,
   requireRole('ADMIN', 'ASSET_MANAGER'),
   [
-    body('assetId').notEmpty(),
-    body('userId').notEmpty(),
-    body('dueDate').optional().isISO8601(),
+    body('categoryId').notEmpty().withMessage('Category ID is required.'),
+    body('allocations').isArray().withMessage('Department allocations are required.'),
   ],
   async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(422).json({ errors: errors.array() });
 
-    const { assetId, userId, dueDate, notes } = req.body;
+    const { categoryId, allocations } = req.body;
     const client = await getClient();
 
     try {
-      await client.query('BEGIN');
-
-      // Check asset is available
-      const assetRes = await client.query(
-        `SELECT id, name, status FROM assets WHERE id = $1 AND deleted_at IS NULL`,
-        [assetId]
-      );
-      if (!assetRes.rows.length) throw new Error('Asset not found.');
-      if (assetRes.rows[0].status !== 'AVAILABLE') {
-        throw new Error(`Asset is currently ${assetRes.rows[0].status}. Cannot allocate.`);
+      const normalized = new Map();
+      for (const item of allocations) {
+        const departmentId = item.departmentId || item.department_id;
+        const units = Number(item.allocatedUnits ?? item.allocated_units ?? 0);
+        if (!departmentId) throw new Error('Every allocation must include a department.');
+        if (!Number.isInteger(units) || units < 0) throw new Error('Allocated units must be whole numbers greater than or equal to 0.');
+        normalized.set(departmentId, units);
       }
 
-      // Create allocation record
-      const allocRes = await client.query(
-        `INSERT INTO allocations (asset_id, user_id, allocated_by, due_date, notes)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-        [assetId, userId, req.user.id, dueDate || null, notes || null]
-      );
+      await client.query('BEGIN');
 
-      // Update asset status and assigned_to
-      await client.query(
-        `UPDATE assets SET status = 'ALLOCATED', assigned_to = $1, updated_at = NOW() WHERE id = $2`,
-        [userId, assetId]
+      const categoryRes = await client.query(
+        `SELECT id, name, total_units::INT AS total_units
+         FROM asset_categories
+         WHERE id = $1 AND deleted_at IS NULL
+         FOR UPDATE`,
+        [categoryId]
       );
+      if (!categoryRes.rows.length) throw new Error('Asset category not found.');
 
-      // Notify the user
-      await client.query(
-        `INSERT INTO notifications (user_id, title, message, type, related_id, related_table)
-         VALUES ($1, 'Asset Allocated to You', $2, 'ALLOCATION', $3, 'assets')`,
-        [userId, `${assetRes.rows[0].name} has been allocated to you.`, assetId]
+      const deptRes = await client.query(
+        `SELECT id, name FROM departments WHERE deleted_at IS NULL`
       );
+      const validDeptIds = new Set(deptRes.rows.map((dept) => dept.id));
+
+      for (const departmentId of normalized.keys()) {
+        if (!validDeptIds.has(departmentId)) throw new Error('One or more departments were not found.');
+      }
+
+      const requestedTotal = Array.from(normalized.values()).reduce((sum, units) => sum + units, 0);
+      const totalUnits = Number(categoryRes.rows[0].total_units || 0);
+      if (requestedTotal > totalUnits) {
+        throw new Error(`Allocated units (${requestedTotal}) cannot exceed total units (${totalUnits}).`);
+      }
+
+      for (const dept of deptRes.rows) {
+        const units = normalized.get(dept.id) || 0;
+        await client.query(
+          `INSERT INTO department_assets (department_id, category_id, allocated_units)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (department_id, category_id)
+           DO UPDATE SET allocated_units = EXCLUDED.allocated_units,
+                         updated_at = NOW()`,
+          [dept.id, categoryId, units]
+        );
+      }
+
+      const category = await recalculateCategoryUnits(client, categoryId);
 
       await client.query('COMMIT');
-      await logActivity(req.user.id, req.user.email, 'ASSET_ALLOCATED',
-        `Allocated ${assetRes.rows[0].name} to user ${userId}`, allocRes.rows[0].id, req);
+      await logActivity(
+        req.user.id,
+        req.user.email,
+        'DEPARTMENT_ASSETS_ALLOCATED',
+        `Allocated ${requestedTotal} ${categoryRes.rows[0].name} units across departments`,
+        categoryId,
+        req
+      );
 
-      return res.status(201).json(allocRes.rows[0]);
+      return res.status(201).json({ category, allocatedUnits: requestedTotal });
     } catch (err) {
       await client.query('ROLLBACK');
       console.error('[POST /allocations]', err.message);
@@ -101,200 +245,35 @@ router.post(
   }
 );
 
-// ─── POST /api/allocations/return/:allocationId ──────────────────
+// POST /api/allocations/return/:id
 router.post('/return/:id', authenticate, requireRole('ADMIN', 'ASSET_MANAGER'), async (req, res) => {
   const client = await getClient();
   try {
     await client.query('BEGIN');
 
     const allocRes = await client.query(
-      `UPDATE allocations SET status = 'RETURNED', return_date = CURRENT_DATE, updated_at = NOW()
-       WHERE id = $1 AND status = 'ACTIVE' RETURNING *`,
+      `UPDATE department_assets
+       SET allocated_units = 0, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
       [req.params.id]
     );
     if (!allocRes.rows.length) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Active allocation not found.' });
+      return res.status(404).json({ error: 'Allocation not found.' });
     }
 
-    const alloc = allocRes.rows[0];
-    await client.query(
-      `UPDATE assets SET status = 'AVAILABLE', assigned_to = NULL, updated_at = NOW() WHERE id = $1`,
-      [alloc.asset_id]
-    );
-
+    const category = await recalculateCategoryUnits(client, allocRes.rows[0].category_id);
     await client.query('COMMIT');
-    return res.json({ message: 'Asset returned successfully.', allocation: alloc });
+
+    await logActivity(req.user.id, req.user.email, 'DEPARTMENT_ASSETS_RETURNED', 'Cleared department allocation units', allocRes.rows[0].id, req);
+    return res.json({ message: 'Allocation cleared successfully.', category });
   } catch (err) {
     await client.query('ROLLBACK');
+    console.error('[POST /allocations/return/:id]', err.message);
     return res.status(500).json({ error: 'Failed to process return.' });
   } finally {
     client.release();
-  }
-});
-
-// ─── GET /api/allocations/transfers ──────────────────────────────
-router.get('/transfers', authenticate, async (req, res) => {
-  try {
-    const result = await query(
-      `SELECT tr.*, a.name AS asset_name, a.sku,
-              fu.first_name || ' ' || fu.last_name AS from_user_name,
-              tu.first_name || ' ' || tu.last_name AS to_user_name
-       FROM transfer_requests tr
-       JOIN assets a ON a.id = tr.asset_id
-       JOIN users fu ON fu.id = tr.from_user_id
-       JOIN users tu ON tu.id = tr.to_user_id
-       ORDER BY tr.created_at DESC`
-    );
-    return res.json(result.rows);
-  } catch (err) {
-    return res.status(500).json({ error: 'Failed to fetch transfers.' });
-  }
-});
-
-// ─── POST /api/allocations/transfers — Request transfer ──────────
-router.post('/transfers', authenticate, async (req, res) => {
-  const { assetId, toUserId, reason } = req.body;
-  try {
-    const assetRes = await query('SELECT id, name, assigned_to FROM assets WHERE id = $1', [assetId]);
-    if (!assetRes.rows.length) return res.status(404).json({ error: 'Asset not found.' });
-
-    const result = await query(
-      `INSERT INTO transfer_requests (asset_id, from_user_id, to_user_id, requested_by, reason)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [assetId, assetRes.rows[0].assigned_to, toUserId, req.user.id, reason || null]
-    );
-    return res.status(201).json(result.rows[0]);
-  } catch (err) {
-    return res.status(500).json({ error: 'Failed to create transfer request.' });
-  }
-});
-
-// ─── PATCH /api/allocations/transfers/:id/dh-approve ──────────────
-router.patch('/transfers/:id/dh-approve', authenticate, requireRole('DEPARTMENT_HEAD', 'ADMIN'), async (req, res) => {
-  try {
-    const trRes = await query(
-      `UPDATE transfer_requests SET dh_approved = TRUE, updated_at = NOW()
-       WHERE id = $1 AND status = 'PENDING' RETURNING *`,
-      [req.params.id]
-    );
-    if (!trRes.rows.length) {
-      return res.status(404).json({ error: 'Pending transfer not found.' });
-    }
-
-    // Notify Asset Managers
-    const ams = await query(`SELECT id FROM users WHERE role = 'ASSET_MANAGER' OR role = 'ADMIN'`);
-    for (let am of ams.rows) {
-      await query(
-        `INSERT INTO notifications (user_id, title, message, type, related_id, related_table)
-         VALUES ($1, 'Transfer Request Approved by DH', 'A transfer request has been approved by the Department Head and requires your final authorization.', 'TRANSFER', $2, 'transfer_requests')`,
-        [am.id, req.params.id]
-      );
-    }
-
-    return res.json({ message: 'Transfer approved by Department Head.', transfer: trRes.rows[0] });
-  } catch (err) {
-    console.error('[PATCH /transfers/:id/dh-approve]', err.message);
-    return res.status(500).json({ error: 'Failed to process DH approval.' });
-  }
-});
-
-// ─── PATCH /api/allocations/transfers/:id/am-approve ──────────────
-router.patch('/transfers/:id/am-approve', authenticate, requireRole('ASSET_MANAGER', 'ADMIN'), async (req, res) => {
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
-
-    const checkTr = await client.query('SELECT * FROM transfer_requests WHERE id = $1', [req.params.id]);
-    if (!checkTr.rows.length) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Transfer request not found.' });
-    }
-    const tr = checkTr.rows[0];
-    if (tr.status !== 'PENDING') {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Transfer request is not pending.' });
-    }
-    if (!tr.dh_approved) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Department Head must approve this transfer first.' });
-    }
-
-    // 1. Update transfer request
-    const trRes = await client.query(
-      `UPDATE transfer_requests 
-       SET status = 'APPROVED', am_approved = TRUE, approved_by = $1, reviewed_at = NOW(), updated_at = NOW()
-       WHERE id = $2 RETURNING *`,
-      [req.user.id, req.params.id]
-    );
-
-    // 2. Mark old allocation returned
-    await client.query(
-      `UPDATE allocations SET status = 'RETURNED', return_date = CURRENT_DATE
-       WHERE asset_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
-      [tr.asset_id, tr.from_user_id]
-    );
-
-    // 3. Create new allocation
-    await client.query(
-      `INSERT INTO allocations (asset_id, user_id, allocated_by)
-       VALUES ($1, $2, $3)`,
-      [tr.asset_id, tr.to_user_id, req.user.id]
-    );
-
-    // 4. Update asset assigned_to
-    await client.query(
-      `UPDATE assets SET assigned_to = $1, updated_at = NOW() WHERE id = $2`,
-      [tr.to_user_id, tr.asset_id]
-    );
-
-    // 5. Notify both users
-    await client.query(
-      `INSERT INTO notifications (user_id, title, message, type)
-       VALUES ($1, 'Asset Transfer Completed', 'An asset has been transferred away from your custody.', 'TRANSFER')`,
-      [tr.from_user_id]
-    );
-    await client.query(
-      `INSERT INTO notifications (user_id, title, message, type)
-       VALUES ($1, 'Asset Transferred to You', 'An asset has been successfully transferred to your custody.', 'TRANSFER')`,
-      [tr.to_user_id]
-    );
-
-    await client.query('COMMIT');
-    return res.json({ message: 'Transfer completed successfully.', transfer: trRes.rows[0] });
-  } catch (err) {
-    await client.query('ROLLBACK');
-    console.error('[PATCH /transfers/:id/am-approve]', err.message);
-    return res.status(500).json({ error: 'Failed to complete transfer.' });
-  } finally {
-    client.release();
-  }
-});
-
-// ─── PATCH /api/allocations/transfers/:id/reject ──────────────
-router.patch('/transfers/:id/reject', authenticate, async (req, res) => {
-  try {
-    const trRes = await query(
-      `UPDATE transfer_requests SET status = 'REJECTED', reviewed_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND status = 'PENDING' RETURNING *`,
-      [req.params.id]
-    );
-    if (!trRes.rows.length) {
-      return res.status(404).json({ error: 'Transfer request not found.' });
-    }
-
-    const tr = trRes.rows[0];
-    // Notify requesting user
-    await query(
-      `INSERT INTO notifications (user_id, title, message, type)
-       VALUES ($1, 'Transfer Request Declined', 'Your transfer request has been rejected.', 'TRANSFER')`,
-      [tr.requested_by]
-    );
-
-    return res.json({ message: 'Transfer request rejected.', transfer: tr });
-  } catch (err) {
-    console.error('[PATCH /transfers/:id/reject]', err.message);
-    return res.status(500).json({ error: 'Failed to reject transfer.' });
   }
 });
 

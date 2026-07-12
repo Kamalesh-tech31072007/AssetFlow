@@ -144,7 +144,7 @@ router.patch('/assets/:id/dh-approve', authenticate, requireRole('DEPARTMENT_HEA
   }
 });
 
-// PATCH — AM Approve asset request (creates allocation and assigns asset)
+// PATCH — AM Approve asset request
 router.patch('/assets/:id/am-approve', authenticate, requireRole('ASSET_MANAGER', 'ADMIN'), async (req, res) => {
   const client = await getClient();
   try {
@@ -160,11 +160,6 @@ router.patch('/assets/:id/am-approve', authenticate, requireRole('ASSET_MANAGER'
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Request is not pending Asset Manager review.' });
     }
-    if (reqRow.asset_status !== 'AVAILABLE') {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Asset is no longer available.' });
-    }
-
     // 1. Update request status
     await client.query(
       `UPDATE asset_requests 
@@ -173,29 +168,16 @@ router.patch('/assets/:id/am-approve', authenticate, requireRole('ASSET_MANAGER'
       [req.user.id, req.params.id]
     );
 
-    // 2. Create allocation
-    await client.query(
-      `INSERT INTO allocations (asset_id, user_id, allocated_by)
-       VALUES ($1, $2, $3)`,
-      [reqRow.asset_id, reqRow.user_id, req.user.id]
-    );
-
-    // 3. Update asset status
-    await client.query(
-      `UPDATE assets SET status = 'ALLOCATED', assigned_to = $1, updated_at = NOW() WHERE id = $2`,
-      [reqRow.user_id, reqRow.asset_id]
-    );
-
-    // 4. Notify user
+    // 2. Notify user. Department allocations are handled by category in department_assets.
     await client.query(
       `INSERT INTO notifications (user_id, title, message, type, related_id, related_table)
-       VALUES ($1, 'Asset Allocation Confirmed', $2, 'ALLOCATION', $3, 'assets')`,
-      [reqRow.user_id, `Your request for "${reqRow.asset_name}" has been approved. The item is now allocated to you.`, reqRow.asset_id]
+       VALUES ($1, 'Asset Request Approved', $2, 'ALLOCATION', $3, 'asset_requests')`,
+      [reqRow.user_id, `Your request for "${reqRow.asset_name}" has been approved. Department allocations are managed by category in the allocation module.`, req.params.id]
     );
 
     await client.query('COMMIT');
     await logActivity(req.user.id, req.user.email, 'ASSET_REQUEST_AM_APPROVED', `Asset Manager approved request for ${reqRow.asset_name}`, req.params.id, 'asset_request', req);
-    return res.json({ message: 'Request approved and asset allocated successfully.' });
+    return res.json({ message: 'Request approved successfully.' });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[PATCH /requests/assets/:id/am-approve]', err.message);
@@ -338,7 +320,7 @@ router.patch('/returns/:id/approve', authenticate, requireRole('ASSET_MANAGER', 
 
     // 3. Make asset available
     await client.query(
-      `UPDATE assets SET status = 'AVAILABLE', assigned_to = NULL, updated_at = NOW()
+      `UPDATE assets SET status = 'AVAILABLE', updated_at = NOW()
        WHERE id = $1`,
       [retRow.asset_id]
     );

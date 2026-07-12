@@ -4,17 +4,14 @@ import {
   usersApi,
   assetsApi,
   allocationsApi,
-  bookingsApi,
-  maintenanceApi,
-  auditApi,
   notificationsApi,
   activityApi,
   departmentsApi,
   categoriesApi,
-  requestsApi,
   setToken,
   clearToken,
-  getToken
+  getToken,
+  type AllocationSummary,
 } from '../services/api';
 
 export type UserRole = 'Administrator' | 'Asset Manager' | 'Department Head' | 'Employee';
@@ -36,105 +33,32 @@ export interface Asset {
   id: string;
   name: string;
   category: string;
+  categoryId?: string;
   sku: string;
   purchaseDate: string;
   cost: number;
   location: string;
   status: 'Available' | 'Allocated' | 'Under Maintenance' | 'Retired';
-  assignedTo?: string; // User ID
+  vendor?: string;
+  warrantyExpiry?: string;
   qrCode?: string;
+  allocatedDeptId?: string;
+  allocatedDeptName?: string;
 }
 
-export interface Allocation {
+export interface DepartmentAllocation {
   id: string;
-  assetId: string;
-  assetName: string;
-  userId: string;
-  userName: string;
-  allocatedDate: string;
-  dueDate: string;
-  status: 'Active' | 'Returned' | 'Overdue';
-}
-
-export interface TransferRequest {
-  id: string;
-  assetId: string;
-  assetName: string;
-  sku: string;
-  fromUserId: string;
-  fromUserName: string;
-  toUserId: string;
-  toUserName: string;
-  status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
-  reason?: string;
-  dhApproved: boolean;
-  amApproved: boolean;
-  requestedBy?: string;
-  requestDate?: string;
-}
-
-export interface AssetRequest {
-  id: string;
-  assetId: string;
-  assetName: string;
-  sku: string;
-  userId: string;
-  userName: string;
-  userEmail: string;
-  status: 'Pending DH' | 'Pending AM' | 'Approved' | 'Rejected';
-  reason?: string;
-  dhApprovedBy?: string;
-  amApprovedBy?: string;
-  createdAt: string;
-}
-
-export interface ReturnRequest {
-  id: string;
-  allocationId: string;
-  assetId: string;
-  assetName: string;
-  sku: string;
-  userId: string;
-  userName: string;
-  userEmail: string;
-  status: 'Pending AM' | 'Approved' | 'Rejected';
-  conditionNotes?: string;
-  createdAt: string;
-}
-
-export interface Booking {
-  id: string;
-  resourceId: string;
-  resourceName: string;
-  userId: string;
-  userName: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  purpose: string;
-  status: 'Confirmed' | 'Pending' | 'Cancelled';
-}
-
-export interface MaintenanceTicket {
-  id: string;
-  assetId: string;
-  assetName: string;
-  issue: string;
-  priority: 'Low' | 'Medium' | 'High';
-  status: 'Pending' | 'Approved' | 'Assigned' | 'In Progress' | 'Resolved';
-  reportedDate: string;
-  resolvedDate?: string;
-  reportedBy?: string;
-}
-
-export interface AuditCycle {
-  id: string;
-  name: string;
-  startDate: string;
-  endDate: string;
-  status: 'Scheduled' | 'In Progress' | 'Completed';
-  complianceRate?: number;
-  discrepanciesCount?: number;
+  categoryId: string;
+  categoryName: string;
+  skuPrefix?: string;
+  departmentId: string;
+  departmentName: string;
+  totalUnits: number;
+  allocatedUnits: number;
+  categoryAllocatedUnits: number;
+  categoryAvailableUnits: number;
+  allocatedAt: string;
+  status: 'Active';
 }
 
 export interface SystemNotification {
@@ -160,7 +84,9 @@ export interface Department {
   headName?: string;
   headUserId?: string;
   staffCount: number;
-  budget?: string;
+  assetCount: number;
+  email?: string;
+  phone?: string;
   description?: string;
 }
 
@@ -169,6 +95,10 @@ export interface Category {
   name: string;
   code: string;
   count: number;
+  availableCount: number;
+  allocatedUnits: number;
+  skuPrefix?: string;
+  totalUnits?: number;
   description?: string;
 }
 
@@ -176,55 +106,43 @@ interface AppContextType {
   currentUser: User | null;
   users: User[];
   assets: Asset[];
-  allocations: Allocation[];
-  transferRequests: TransferRequest[];
-  bookings: Booking[];
-  maintenanceTickets: MaintenanceTicket[];
-  auditCycles: AuditCycle[];
+  allocations: DepartmentAllocation[];
+  allocationSummary: AllocationSummary | null;
   notifications: SystemNotification[];
   activityLogs: ActivityLog[];
   departments: Department[];
   categories: Category[];
-  assetRequests: AssetRequest[];
-  returnRequests: ReturnRequest[];
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
   registerUser: (userData: Omit<User, 'id' | 'role' | 'status'> & { password?: string }) => void;
-  verifyOtp: (otp: string) => boolean; // Bypassed structurally
+  verifyOtp: (otp: string) => boolean;
   verifyOtpApi: (email: string, otp: string) => Promise<boolean>;
   promoteEmployee: (userId: string, newRole: UserRole) => void;
-  registerAsset: (asset: Omit<Asset, 'id' | 'status'> & { categoryId?: string }) => void;
-  allocateAsset: (assetId: string, userId: string, dueDate: string) => void;
-  requestTransfer: (assetId: string, toUserId: string, reason?: string) => void;
-  approveTransfer: (requestId: string) => void;
-  rejectTransfer: (requestId: string) => void;
-  returnAsset: (assetId: string) => void;
-  createBooking: (booking: Omit<Booking, 'id' | 'userName' | 'status'>) => void;
-  updateMaintenanceStatus: (ticketId: string, status: MaintenanceTicket['status']) => void;
-  createMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id' | 'status' | 'reportedDate'>) => void;
+  registerAsset: (asset: Omit<Asset, 'id' | 'status'> & { categoryId?: string }) => Promise<void>;
+  bulkRegisterAssets: (data: {
+    categoryId: string;
+    quantity: number;
+    baseName: string;
+    skuPrefix: string;
+    purchaseDate?: string;
+    purchaseCost?: number;
+    location?: string;
+    warrantyExpiry?: string;
+    vendor?: string;
+    description?: string;
+  }) => Promise<{ created: number }>;
+  allocateAssetToDept: (categoryId: string, allocations: Array<{ departmentId: string; allocatedUnits: number }>) => Promise<void>;
+  returnAssetFromDept: (allocationId: string) => Promise<void>;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   deleteAccount: (email: string) => void;
   refreshData: () => Promise<void>;
-  createDepartment: (dept: { name: string; description?: string; headUserId?: string }) => Promise<void>;
-  updateDepartment: (id: string, dept: { name?: string; description?: string; headUserId?: string }) => Promise<void>;
+  createDepartment: (dept: { name: string; description?: string; headUserId?: string; email?: string; phone?: string }) => Promise<void>;
+  updateDepartment: (id: string, dept: { name?: string; description?: string; headUserId?: string; email?: string; phone?: string }) => Promise<void>;
   deactivateDepartment: (id: string) => Promise<void>;
-  createCategory: (cat: { name: string; description?: string }) => Promise<void>;
-  updateCategory: (id: string, cat: { name?: string; description?: string }) => Promise<void>;
+  createCategory: (cat: { name: string; description?: string; skuPrefix?: string; totalUnits?: number }) => Promise<void>;
+  updateCategory: (id: string, cat: { name?: string; description?: string; skuPrefix?: string; totalUnits?: number }) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
-  createAuditCycle: (audit: { name: string; description?: string; startDate: string; endDate: string }) => Promise<void>;
-  submitAuditRecord: (cycleId: string, record: { assetId: string; isFound: boolean; conditionNotes?: string; discrepancy?: string }) => Promise<void>;
-  getAuditRecords: (cycleId: string) => Promise<any[]>;
-  requestAsset: (assetId: string, reason?: string) => Promise<void>;
-  requestReturn: (allocationId: string, conditionNotes?: string) => Promise<void>;
-  approveAssetRequestDH: (requestId: string) => Promise<void>;
-  approveAssetRequestAM: (requestId: string) => Promise<void>;
-  rejectAssetRequest: (requestId: string) => Promise<void>;
-  approveReturnAM: (requestId: string) => Promise<void>;
-  rejectReturnAM: (requestId: string) => Promise<void>;
-  approveTransferDH: (requestId: string) => Promise<void>;
-  approveTransferAM: (requestId: string) => Promise<void>;
-  rejectTransferRequest: (requestId: string) => Promise<void>;
   assignUserDepartment: (userId: string, departmentId: string | null) => Promise<void>;
 }
 
@@ -268,107 +186,33 @@ const mapAssetFromDb = (dbAsset: any): Asset => ({
   id: dbAsset.id,
   name: dbAsset.name,
   category: dbAsset.category_name || 'General',
+  categoryId: dbAsset.category_id || undefined,
   sku: dbAsset.sku,
   purchaseDate: dbAsset.purchase_date ? dbAsset.purchase_date.split('T')[0] : '',
   cost: Number(dbAsset.purchase_cost || 0),
   location: dbAsset.location || '',
   status: mapAssetStatusFromDb(dbAsset.status),
-  assignedTo: dbAsset.assigned_to || undefined,
+  vendor: dbAsset.vendor || undefined,
+  warrantyExpiry: dbAsset.warranty_expiry ? dbAsset.warranty_expiry.split('T')[0] : undefined,
   qrCode: dbAsset.qr_code || '',
+  allocatedDeptId: dbAsset.allocated_dept_id || undefined,
+  allocatedDeptName: dbAsset.allocated_dept_name || undefined,
 });
 
-const mapAllocationFromDb = (dbAlloc: any): Allocation => ({
+const mapAllocationFromDb = (dbAlloc: any): DepartmentAllocation => ({
   id: dbAlloc.id,
-  assetId: dbAlloc.asset_id,
-  assetName: dbAlloc.asset_name,
-  userId: dbAlloc.user_id,
-  userName: dbAlloc.user_name,
-  allocatedDate: dbAlloc.allocated_date ? dbAlloc.allocated_date.split('T')[0] : '',
-  dueDate: dbAlloc.due_date ? dbAlloc.due_date.split('T')[0] : '',
-  status: dbAlloc.status === 'RETURNED' ? 'Returned' : dbAlloc.status === 'OVERDUE' ? 'Overdue' : 'Active',
+  categoryId: dbAlloc.category_id,
+  categoryName: dbAlloc.category_name,
+  skuPrefix: dbAlloc.sku_prefix || undefined,
+  departmentId: dbAlloc.department_id,
+  departmentName: dbAlloc.department_name,
+  totalUnits: Number(dbAlloc.total_units || 0),
+  allocatedUnits: Number(dbAlloc.allocated_units || 0),
+  categoryAllocatedUnits: Number(dbAlloc.category_allocated_units || 0),
+  categoryAvailableUnits: Number(dbAlloc.category_available_units || 0),
+  allocatedAt: dbAlloc.updated_at ? dbAlloc.updated_at.split('T')[0] : '',
+  status: 'Active',
 });
-
-const mapTransferFromDb = (dbTr: any): TransferRequest => ({
-  id: dbTr.id,
-  assetId: dbTr.asset_id,
-  assetName: dbTr.asset_name,
-  sku: dbTr.sku || '',
-  fromUserId: dbTr.from_user_id,
-  fromUserName: dbTr.from_user_name,
-  toUserId: dbTr.to_user_id,
-  toUserName: dbTr.to_user_name,
-  status: dbTr.status === 'APPROVED' ? 'Approved' : dbTr.status === 'REJECTED' ? 'Rejected' : dbTr.status === 'CANCELLED' ? 'Cancelled' : 'Pending',
-  reason: dbTr.reason || '',
-  dhApproved: !!dbTr.dh_approved,
-  amApproved: !!dbTr.am_approved,
-  requestedBy: dbTr.requested_by || '',
-  requestDate: dbTr.created_at ? dbTr.created_at.split('T')[0] : '',
-});
-
-const mapAssetRequestFromDb = (dbReq: any): AssetRequest => ({
-  id: dbReq.id,
-  assetId: dbReq.asset_id,
-  assetName: dbReq.asset_name,
-  sku: dbReq.sku || '',
-  userId: dbReq.user_id,
-  userName: dbReq.user_name || '',
-  userEmail: dbReq.user_email || '',
-  status: dbReq.status === 'PENDING_DH' ? 'Pending DH' : dbReq.status === 'PENDING_AM' ? 'Pending AM' : dbReq.status === 'APPROVED' ? 'Approved' : 'Rejected',
-  reason: dbReq.reason || '',
-  dhApprovedBy: dbReq.dh_approved_by || undefined,
-  amApprovedBy: dbReq.am_approved_by || undefined,
-  createdAt: dbReq.created_at ? dbReq.created_at.split('T')[0] : '',
-});
-
-const mapReturnRequestFromDb = (dbReq: any): ReturnRequest => ({
-  id: dbReq.id,
-  allocationId: dbReq.allocation_id,
-  assetId: dbReq.asset_id,
-  assetName: dbReq.asset_name,
-  sku: dbReq.sku || '',
-  userId: dbReq.user_id,
-  userName: dbReq.user_name || '',
-  userEmail: dbReq.user_email || '',
-  status: dbReq.status === 'PENDING_AM' ? 'Pending AM' : dbReq.status === 'APPROVED' ? 'Approved' : 'Rejected',
-  conditionNotes: dbReq.condition_notes || '',
-  createdAt: dbReq.created_at ? dbReq.created_at.split('T')[0] : '',
-});
-
-const mapBookingFromDb = (dbBk: any): Booking => ({
-  id: dbBk.id,
-  resourceId: dbBk.resource_id,
-  resourceName: dbBk.resource_name,
-  userId: dbBk.user_id,
-  userName: dbBk.user_name,
-  date: dbBk.booking_date ? dbBk.booking_date.split('T')[0] : '',
-  startTime: dbBk.start_time ? dbBk.start_time.substring(0, 5) : '09:00',
-  endTime: dbBk.end_time ? dbBk.end_time.substring(0, 5) : '17:00',
-  purpose: dbBk.purpose || '',
-  status: dbBk.status === 'CONFIRMED' ? 'Confirmed' : dbBk.status === 'CANCELLED' ? 'Cancelled' : 'Pending',
-});
-
-const mapMaintenanceFromDb = (dbMt: any): MaintenanceTicket => ({
-  id: dbMt.id,
-  assetId: dbMt.asset_id,
-  assetName: dbMt.asset_name,
-  issue: dbMt.issue,
-  priority: dbMt.priority === 'LOW' ? 'Low' : dbMt.priority === 'HIGH' || dbMt.priority === 'CRITICAL' ? 'High' : 'Medium',
-  status: mapMaintenanceStatusFromDb(dbMt.status),
-  reportedDate: dbMt.reported_date ? dbMt.reported_date.split('T')[0] : '',
-  resolvedDate: dbMt.resolved_date ? dbMt.resolved_date.split('T')[0] : undefined,
-  reportedBy: dbMt.reported_by || '',
-});
-
-const mapMaintenanceStatusFromDb = (status: string): MaintenanceTicket['status'] => {
-  switch (status) {
-    case 'PENDING': return 'Pending';
-    case 'APPROVED': return 'Approved';
-    case 'ASSIGNED': return 'Assigned';
-    case 'IN_PROGRESS': return 'In Progress';
-    case 'RESOLVED': return 'Resolved';
-    default: return 'Pending';
-  }
-};
 
 const mapNotificationFromDb = (dbNt: any): SystemNotification => ({
   id: dbNt.id,
@@ -408,33 +252,18 @@ const mapLogFromDb = (dbLog: any): ActivityLog => ({
   timestamp: dbLog.created_at ? dbLog.created_at.replace('T', ' ').substring(0, 16) : '',
 });
 
-const mapAuditCycleFromDb = (dbAc: any): AuditCycle => ({
-  id: dbAc.id,
-  name: dbAc.name,
-  startDate: dbAc.start_date ? dbAc.start_date.split('T')[0] : '',
-  endDate: dbAc.end_date ? dbAc.end_date.split('T')[0] : '',
-  status: dbAc.status === 'IN_PROGRESS' ? 'In Progress' : dbAc.status === 'COMPLETED' ? 'Completed' : 'Scheduled',
-  complianceRate: dbAc.compliance_rate ? Number(dbAc.compliance_rate) : undefined,
-  discrepanciesCount: dbAc.discrepancies_count || 0,
-});
-
 // ─── Context Provider ───────────────────────────────────────────────
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [allocations, setAllocations] = useState<Allocation[]>([]);
-  const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [maintenanceTickets, setMaintenanceTickets] = useState<MaintenanceTicket[]>([]);
-  const [auditCycles, setAuditCycles] = useState<AuditCycle[]>([]);
+  const [allocations, setAllocations] = useState<DepartmentAllocation[]>([]);
+  const [allocationSummary, setAllocationSummary] = useState<AllocationSummary | null>(null);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [assetRequests, setAssetRequests] = useState<AssetRequest[]>([]);
-  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
 
   // Refresh all state fields from backend APIs
   const refreshData = async () => {
@@ -445,32 +274,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchedUsers,
         fetchedAssets,
         fetchedAllocations,
-        fetchedTransfers,
-        fetchedBookings,
-        fetchedMaintenance,
-        fetchedAudits,
+        fetchedSummary,
         fetchedNotifications,
         fetchedDepts,
         fetchedCategories,
-        fetchedAssetReqs,
-        fetchedReturnReqs,
       ] = await Promise.all([
         usersApi.list().catch(() => []),
         assetsApi.list().catch(() => []),
         allocationsApi.list().catch(() => []),
-        allocationsApi.transfers().catch(() => []),
-        bookingsApi.list().catch(() => []),
-        maintenanceApi.list().catch(() => []),
-        auditApi.list().catch(() => []),
+        allocationsApi.summary().catch(() => null),
         notificationsApi.list().catch(() => []),
         departmentsApi.list().catch(() => []),
         categoriesApi.list().catch(() => []),
-        requestsApi.listAssets().catch(() => []),
-        requestsApi.listReturns().catch(() => []),
       ]);
 
       // Translate database formats to standard context representations
-      setUsers(fetchedUsers.map((u: any) => ({
+      setUsers((fetchedUsers as any[]).map((u: any) => ({
         id: u.id,
         firstName: u.firstName,
         lastName: u.lastName,
@@ -482,33 +301,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         department: u.departmentName,
       })));
 
-      setAssets(fetchedAssets.map(mapAssetFromDb));
-      setAllocations(fetchedAllocations.map(mapAllocationFromDb));
-      setTransferRequests(fetchedTransfers.map(mapTransferFromDb));
-      setBookings(fetchedBookings.map(mapBookingFromDb));
-      setMaintenanceTickets(fetchedMaintenance.map(mapMaintenanceFromDb));
-      setAuditCycles(fetchedAudits.map(mapAuditCycleFromDb));
-      setNotifications(fetchedNotifications.map(mapNotificationFromDb));
-      setAssetRequests(fetchedAssetReqs.map(mapAssetRequestFromDb));
-      setReturnRequests(fetchedReturnReqs.map(mapReturnRequestFromDb));
+      setAssets((fetchedAssets as any[]).map(mapAssetFromDb));
+      setAllocations((fetchedAllocations as any[]).map(mapAllocationFromDb));
+      if (fetchedSummary) setAllocationSummary(fetchedSummary as AllocationSummary);
+      setNotifications((fetchedNotifications as any[]).map(mapNotificationFromDb));
 
       // Map departments
-      setDepartments(fetchedDepts.map((d: any) => ({
+      setDepartments((fetchedDepts as any[]).map((d: any) => ({
         id: d.id,
         name: d.name,
         headName: d.head_name || 'None Assigned',
         headUserId: d.head_user_id || undefined,
-        staffCount: fetchedUsers.filter((u: any) => u.department_id === d.id).length,
-        budget: d.description ? (d.description.match(/\$[0-9,]+/)?.[0] || '$100,000') : '$100,000',
+        staffCount: Number(d.staff_count || 0),
+        assetCount: Number(d.asset_count || 0),
+        email: d.email || undefined,
+        phone: d.phone || undefined,
         description: d.description || '',
       })));
 
       // Map categories
-      setCategories(fetchedCategories.map((c: any) => ({
+      setCategories((fetchedCategories as any[]).map((c: any) => ({
         id: c.id,
         name: c.name,
-        code: c.name.substring(0, 3).toUpperCase(),
+        code: c.sku_prefix || c.name.substring(0, 3).toUpperCase(),
         count: Number(c.asset_count || 0),
+        availableCount: Number(c.available_count || 0),
+        allocatedUnits: Number(c.allocated_units || 0),
+        skuPrefix: c.sku_prefix || undefined,
+        totalUnits: Number(c.total_units || 0),
         description: c.description || '',
       })));
 
@@ -516,7 +336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const me = await authApi.me();
       if (me.role === 'ADMIN') {
         const fetchedLogs = await activityApi.list().catch(() => []);
-        setActivityLogs(fetchedLogs.map(mapLogFromDb));
+        setActivityLogs((fetchedLogs as any[]).map(mapLogFromDb));
       }
 
     } catch (err) {
@@ -581,15 +401,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUsers([]);
     setAssets([]);
     setAllocations([]);
-    setTransferRequests([]);
-    setBookings([]);
-    setMaintenanceTickets([]);
-    setAuditCycles([]);
+    setAllocationSummary(null);
     setNotifications([]);
     setActivityLogs([]);
+    setDepartments([]);
+    setCategories([]);
   };
 
-  // Kept interface-compatible (registers unverified user, actual verification on OTP screen)
   const registerUser = async (userData: Omit<User, 'id' | 'role' | 'status'> & { password?: string }) => {
     try {
       await authApi.register({
@@ -604,7 +422,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Used by existing OTP router verification checks
   const verifyOtp = (otp: string): boolean => {
     // Structural compatibility only. The component should use verifyOtpApi directly
     return true;
@@ -637,104 +454,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         purchaseCost: asset.cost,
         location: asset.location,
         categoryId: asset.categoryId,
+        vendor: asset.vendor,
+        warrantyExpiry: asset.warrantyExpiry,
       });
       await refreshData();
     } catch (err) {
       alert('Failed to register asset: ' + (err as Error).message);
+      throw err;
     }
   };
 
-  const allocateAsset = async (assetId: string, userId: string, dueDate: string) => {
+  const bulkRegisterAssets = async (data: {
+    categoryId: string;
+    quantity: number;
+    baseName: string;
+    skuPrefix: string;
+    purchaseDate?: string;
+    purchaseCost?: number;
+    location?: string;
+    warrantyExpiry?: string;
+    vendor?: string;
+    description?: string;
+  }): Promise<{ created: number }> => {
     try {
-      await allocationsApi.allocate({ assetId, userId, dueDate });
+      const result = await assetsApi.bulkCreate(data);
+      await refreshData();
+      return result;
+    } catch (err) {
+      alert('Failed to bulk register assets: ' + (err as Error).message);
+      throw err;
+    }
+  };
+
+  const allocateAssetToDept = async (categoryId: string, allocations: Array<{ departmentId: string; allocatedUnits: number }>) => {
+    try {
+      await allocationsApi.allocate({ categoryId, allocations });
       await refreshData();
     } catch (err) {
-      alert('Failed to allocate asset: ' + (err as Error).message);
+      alert('Failed to allocate category units: ' + (err as Error).message);
+      throw err;
     }
   };
 
-  const requestTransfer = async (assetId: string, toUserId: string) => {
+  const returnAssetFromDept = async (allocationId: string) => {
     try {
-      await allocationsApi.requestTransfer({ assetId, toUserId });
+      await allocationsApi.returnAsset(allocationId);
       await refreshData();
-    } catch (err) {
-      alert('Failed to request transfer: ' + (err as Error).message);
-    }
-  };
-
-  const approveTransfer = async (requestId: string) => {
-    try {
-      await allocationsApi.updateTransfer(requestId, 'APPROVED');
-      await refreshData();
-    } catch (err) {
-      alert('Failed to approve transfer: ' + (err as Error).message);
-    }
-  };
-
-  const rejectTransfer = async (requestId: string) => {
-    try {
-      await allocationsApi.updateTransfer(requestId, 'REJECTED');
-      await refreshData();
-    } catch (err) {
-      alert('Failed to reject transfer: ' + (err as Error).message);
-    }
-  };
-
-  const returnAsset = async (assetId: string) => {
-    try {
-      // Find the active allocation for this asset
-      const activeAlloc = allocations.find((al) => al.assetId === assetId && al.status === 'Active');
-      if (activeAlloc) {
-        await allocationsApi.returnAsset(activeAlloc.id);
-        await refreshData();
-      }
     } catch (err) {
       alert('Failed to return asset: ' + (err as Error).message);
-    }
-  };
-
-  const createBooking = async (booking: Omit<Booking, 'id' | 'userName' | 'status'>) => {
-    try {
-      await bookingsApi.create({
-        resourceId: booking.resourceId,
-        resourceName: booking.resourceName,
-        bookingDate: booking.date,
-        startTime: booking.startTime,
-        endTime: booking.endTime,
-        purpose: booking.purpose,
-      });
-      await refreshData();
-    } catch (err) {
-      alert('Failed to create booking: ' + (err as Error).message);
-    }
-  };
-
-  const updateMaintenanceStatus = async (ticketId: string, status: MaintenanceTicket['status']) => {
-    try {
-      let dbStatus = 'PENDING';
-      switch (status) {
-        case 'Approved': dbStatus = 'APPROVED'; break;
-        case 'Assigned': dbStatus = 'ASSIGNED'; break;
-        case 'In Progress': dbStatus = 'IN_PROGRESS'; break;
-        case 'Resolved': dbStatus = 'RESOLVED'; break;
-      }
-      await maintenanceApi.updateStatus(ticketId, dbStatus);
-      await refreshData();
-    } catch (err) {
-      alert('Failed to update maintenance status: ' + (err as Error).message);
-    }
-  };
-
-  const createMaintenanceTicket = async (ticket: Omit<MaintenanceTicket, 'id' | 'status' | 'reportedDate'>) => {
-    try {
-      await maintenanceApi.create({
-        assetId: ticket.assetId,
-        issue: ticket.issue,
-        priority: ticket.priority.toUpperCase(),
-      });
-      await refreshData();
-    } catch (err) {
-      alert('Failed to create maintenance ticket: ' + (err as Error).message);
+      throw err;
     }
   };
 
@@ -757,11 +525,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteAccount = async (email: string) => {
-    // Optional stub, call logout if user deletes themselves
     logout();
   };
 
-  const createDepartment = async (dept: { name: string; description?: string; headUserId?: string }) => {
+  const createDepartment = async (dept: { name: string; description?: string; headUserId?: string; email?: string; phone?: string }) => {
     try {
       await departmentsApi.create(dept);
       await refreshData();
@@ -770,7 +537,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateDepartment = async (id: string, dept: { name?: string; description?: string; headUserId?: string }) => {
+  const updateDepartment = async (id: string, dept: { name?: string; description?: string; headUserId?: string; email?: string; phone?: string }) => {
     try {
       await departmentsApi.update(id, dept);
       await refreshData();
@@ -788,7 +555,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const createCategory = async (cat: { name: string; description?: string }) => {
+  const createCategory = async (cat: { name: string; description?: string; skuPrefix?: string; totalUnits?: number }) => {
     try {
       await categoriesApi.create(cat);
       await refreshData();
@@ -797,7 +564,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateCategory = async (id: string, cat: { name?: string; description?: string }) => {
+  const updateCategory = async (id: string, cat: { name?: string; description?: string; skuPrefix?: string; totalUnits?: number }) => {
     try {
       await categoriesApi.update(id, cat);
       await refreshData();
@@ -812,123 +579,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshData();
     } catch (err: any) {
       alert('Failed to delete category: ' + err.message);
-    }
-  };
-
-  const createAuditCycle = async (audit: { name: string; description?: string; startDate: string; endDate: string }) => {
-    try {
-      await auditApi.create(audit);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to create audit cycle: ' + err.message);
-    }
-  };
-
-  const submitAuditRecord = async (cycleId: string, record: { assetId: string; isFound: boolean; conditionNotes?: string; discrepancy?: string }) => {
-    try {
-      await auditApi.submitRecord(cycleId, record);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to submit audit record: ' + err.message);
-    }
-  };
-
-  const getAuditRecords = async (cycleId: string) => {
-    try {
-      return await auditApi.getRecords(cycleId);
-    } catch (err: any) {
-      console.error(err);
-      return [];
-    }
-  };
-
-  const requestAsset = async (assetId: string, reason?: string) => {
-    try {
-      await requestsApi.createAssetRequest({ assetId, reason });
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to request asset: ' + err.message);
-    }
-  };
-
-  const requestReturn = async (allocationId: string, conditionNotes?: string) => {
-    try {
-      await requestsApi.createReturnRequest({ allocationId, conditionNotes });
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to request return: ' + err.message);
-    }
-  };
-
-  const approveAssetRequestDH = async (requestId: string) => {
-    try {
-      await requestsApi.dhApproveAssetRequest(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to approve request: ' + err.message);
-    }
-  };
-
-  const approveAssetRequestAM = async (requestId: string) => {
-    try {
-      await requestsApi.amApproveAssetRequest(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to confirm request: ' + err.message);
-    }
-  };
-
-  const rejectAssetRequest = async (requestId: string) => {
-    try {
-      await requestsApi.rejectAssetRequest(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to reject request: ' + err.message);
-    }
-  };
-
-  const approveReturnAM = async (requestId: string) => {
-    try {
-      await requestsApi.approveReturnRequest(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to approve return: ' + err.message);
-    }
-  };
-
-  const rejectReturnAM = async (requestId: string) => {
-    try {
-      await requestsApi.rejectReturnRequest(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to reject return: ' + err.message);
-    }
-  };
-
-  const approveTransferDH = async (requestId: string) => {
-    try {
-      await allocationsApi.dhApproveTransfer(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to approve transfer: ' + err.message);
-    }
-  };
-
-  const approveTransferAM = async (requestId: string) => {
-    try {
-      await allocationsApi.amApproveTransfer(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to complete transfer: ' + err.message);
-    }
-  };
-
-  const rejectTransferRequest = async (requestId: string) => {
-    try {
-      await allocationsApi.rejectTransfer(requestId);
-      await refreshData();
-    } catch (err: any) {
-      alert('Failed to reject transfer: ' + err.message);
     }
   };
 
@@ -948,16 +598,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         users,
         assets,
         allocations,
-        transferRequests,
-        bookings,
-        maintenanceTickets,
-        auditCycles,
+        allocationSummary,
         notifications,
         activityLogs,
         departments,
         categories,
-        assetRequests,
-        returnRequests,
         login,
         logout,
         registerUser,
@@ -965,14 +610,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         verifyOtpApi,
         promoteEmployee,
         registerAsset,
-        allocateAsset,
-        requestTransfer,
-        approveTransfer,
-        rejectTransfer,
-        returnAsset,
-        createBooking,
-        updateMaintenanceStatus,
-        createMaintenanceTicket,
+        bulkRegisterAssets,
+        allocateAssetToDept,
+        returnAssetFromDept,
         markNotificationRead,
         markAllNotificationsRead,
         deleteAccount,
@@ -983,19 +623,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createCategory,
         updateCategory,
         deleteCategory,
-        createAuditCycle,
-        submitAuditRecord,
-        getAuditRecords,
-        requestAsset,
-        requestReturn,
-        approveAssetRequestDH,
-        approveAssetRequestAM,
-        rejectAssetRequest,
-        approveReturnAM,
-        rejectReturnAM,
-        approveTransferDH,
-        approveTransferAM,
-        rejectTransferRequest,
         assignUserDepartment,
       }}
     >

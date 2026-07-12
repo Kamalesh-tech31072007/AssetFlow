@@ -2,88 +2,84 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
-import { BarChart, LineChart, DonutChart, Heatmap } from '../../components/common/VisualPlaceholders';
+import { BarChart, LineChart, DonutChart } from '../../components/common/VisualPlaceholders';
 import { FileSpreadsheet, FileDown, TrendingUp, Clock } from 'lucide-react';
 
 export const Reports: React.FC = () => {
-  const { assets, allocations, bookings, maintenanceTickets, departments, categories } = useApp();
+  const { allocations, departments, categories, allocationSummary } = useApp();
 
   // ─── 1. METRICS CALCULATIONS ───────────────────────────────────────
 
-  // Procurement cost
-  const totalCost = assets.reduce((sum, a) => sum + Number(a.cost || 0), 0);
+  const totalUnits = allocationSummary?.totalAssets ?? categories.reduce((sum, c) => sum + (c.totalUnits || 0), 0);
+  const allocatedUnits = allocationSummary?.allocatedUnits ?? allocations.reduce((sum, a) => sum + a.allocatedUnits, 0);
+  const availableUnits = allocationSummary?.availableUnits ?? categories.reduce((sum, c) => sum + (c.availableCount || 0), 0);
 
-  // Average lifecycle
-  const averageLifecycle = allocations.length > 0 
-    ? `${Math.round(allocations.reduce((sum, a) => {
-        const start = new Date(a.allocatedDate).getTime();
-        const end = new Date(a.dueDate).getTime();
-        return sum + Math.max(0, (end - start) / (1000 * 60 * 60 * 24));
-      }, 0) / allocations.length)} Days`
-    : '15 Days';
+  const activeAllocs = allocations.filter(al => al.status === 'Active');
+  const averageLifecycle = activeAllocs.length > 0
+    ? `${allocatedUnits} Active`
+    : '0 Active';
 
-  // Facility utilization rate (percent of assets currently allocated)
-  const utilizationRate = assets.length > 0
-    ? `${((assets.filter(a => a.status === 'Allocated').length / assets.length) * 100).toFixed(1)}%`
+  const utilizationRate = totalUnits > 0
+    ? `${(((allocatedUnits) / totalUnits) * 100).toFixed(1)}%`
     : '0.0%';
 
-  // Open maintenance count
-  const openMaintenance = maintenanceTickets.filter(t => t.status !== 'Resolved').length;
+  const deptAssetCount = allocationSummary?.activeDepartments || 0;
 
   // ─── 2. CHART BINDINGS ─────────────────────────────────────────────
 
-  // Category distribution for BarChart
-  const barChartData = categories.map(cat => ({
-    label: cat.name,
-    value: assets.filter(a => a.category === cat.name).length
+  const barChartData = (allocationSummary?.categoryDistribution || categories.map(cat => ({
+    category_name: cat.name,
+    allocated_units: cat.allocatedUnits || 0,
+  }))).map(cat => ({
+    label: cat.category_name,
+    value: Number(cat.allocated_units || 0)
   })).filter(d => d.value > 0);
 
   const finalBarData = barChartData.length > 0 ? barChartData : [
-    { label: 'Laptops', value: 0 },
-    { label: 'Tablets', value: 0 },
-    { label: 'Displays', value: 0 },
+    { label: 'No Allocations', value: 0 },
   ];
 
-  // Department staff counts for DonutChart
   const colors = ['var(--primary)', 'var(--info)', 'var(--success)', 'var(--warning)', '#f43f5e', '#ec4899', '#3b82f6'];
-  const donutChartData = departments.map((d, idx) => ({
-    label: d.name,
-    value: d.staffCount || 1, // Fallback to 1 to render visual section
+  const donutChartData = (allocationSummary?.departmentDistribution || departments.map((d) => ({
+    department_name: d.name,
+    allocated_units: d.assetCount || 0,
+  }))).map((d, idx) => ({
+    label: d.department_name,
+    value: Number(d.allocated_units || 0),
     color: colors[idx % colors.length]
-  }));
+  })).filter(d => d.value > 0);
 
   const finalDonutData = donutChartData.length > 0 ? donutChartData : [
     { label: 'No Departments', value: 1, color: 'var(--text-muted)' }
   ];
 
-  // Monthly allocations for LineChart
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const curYear = new Date().getFullYear();
+  const trendByMonth = new Map((allocationSummary?.monthlyAllocationTrend || []).map((item) => [Number(item.month_number), Number(item.allocated_units)]));
   const lineChartData = months.map((m, idx) => {
-    const count = allocations.filter(a => {
-      const d = new Date(a.allocatedDate);
-      return d.getMonth() === idx && d.getFullYear() === curYear;
-    }).length;
-    return { label: m, value: count };
+    return { label: m, value: trendByMonth.get(idx + 1) || 0 };
   });
+
+  const deptCategoryData = (allocationSummary?.departmentCategoryAllocation || []).map((item) => ({
+    label: `${item.department_name} / ${item.category_name}`,
+    value: Number(item.allocated_units || 0),
+  })).filter(d => d.value > 0).slice(0, 12);
 
   // ─── 3. EXPORT HANDLERS ───────────────────────────────────────────
 
   const handleExportSpreadsheet = () => {
-    if (assets.length === 0) {
+    if (allocations.length === 0) {
       alert('No database statistics available to export.');
       return;
     }
 
-    const headers = ['Report Category', 'Asset ID', 'Name', 'SKU', 'Cost', 'Status', 'Location'];
-    const rows = assets.map(a => [
-      'Inventory',
-      a.id,
-      `"${a.name.replace(/"/g, '""')}"`,
-      a.sku,
-      a.cost,
-      a.status,
-      `"${a.location.replace(/"/g, '""')}"`
+    const headers = ['Department', 'Category', 'Allocated Units', 'Category Total Units', 'Category Available Units', 'Updated On'];
+    const rows = allocations.map(a => [
+      `"${a.departmentName.replace(/"/g, '""')}"`,
+      `"${a.categoryName.replace(/"/g, '""')}"`,
+      a.allocatedUnits,
+      a.totalUnits,
+      a.categoryAvailableUnits,
+      a.allocatedAt
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,\uFEFF'
@@ -123,27 +119,27 @@ export const Reports: React.FC = () => {
 
       {/* Highlights summary grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
-        <Card title={`$${totalCost.toLocaleString()}`} subtitle="Inventory Procurement Cost" style={{ padding: '18px' }}>
+        <Card title={String(totalUnits)} subtitle="Total Assets" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--success)', marginTop: '6px' }}>
             <TrendingUp size={14} /> <span>Dynamic DB sum</span>
           </div>
         </Card>
         
-        <Card title={averageLifecycle} subtitle="Average Allocation Lifecycle" style={{ padding: '18px' }}>
+        <Card title={averageLifecycle} subtitle="Allocated Units" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '6px' }}>
             <Clock size={14} /> <span>Calculated from log cycles</span>
           </div>
         </Card>
 
-        <Card title={utilizationRate} subtitle="Facility Utilization Rate" style={{ padding: '18px' }}>
+        <Card title={utilizationRate} subtitle="Utilization Rate" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--success)', marginTop: '6px' }}>
-            <TrendingUp size={14} /> <span>Active custodian checkouts</span>
+            <TrendingUp size={14} /> <span>Department allocation units</span>
           </div>
         </Card>
 
-        <Card title={`${openMaintenance} open`} subtitle="Open Maintenance Tickets" style={{ padding: '18px' }}>
+        <Card title={`${deptAssetCount} Active`} subtitle="Departments with Allocations" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '6px' }}>
-            <span>Diagnostics pipelines active</span>
+            <span>Active dept asset assignments</span>
           </div>
         </Card>
       </div>
@@ -152,30 +148,30 @@ export const Reports: React.FC = () => {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
         
         {/* Chart 1 */}
-        <Card title="Allocation Lifecycle (Time Series)" subtitle="Active custody timelines of hardware assets (units / months)">
+        <Card title="Monthly Allocation Trend" subtitle="Department allocation units by month">
           <div style={{ padding: '12px 0' }}>
             <LineChart data={lineChartData} />
           </div>
         </Card>
 
         {/* Chart 2 */}
-        <Card title="Resource Categories Distribution" subtitle="Inventory split among laptops, displays, furniture, AV (cost index)">
+        <Card title="Category Distribution" subtitle="Allocated units by category">
           <div style={{ padding: '12px 0' }}>
             <BarChart data={finalBarData} />
           </div>
         </Card>
 
         {/* Chart 3 */}
-        <Card title="Department Utilization Split" subtitle="Resource units allocated to each divisional segment">
+        <Card title="Department Distribution" subtitle="Allocated units by department">
           <div style={{ padding: '12px 0' }}>
             <DonutChart data={finalDonutData} />
           </div>
         </Card>
 
         {/* Chart 4 */}
-        <Card title="Maintenance Operations Density" subtitle="Calendar frequency of logged hardware checks and resolution actions">
+        <Card title="Department vs Category Allocation" subtitle="Allocated units by department and category">
           <div style={{ padding: '12px 0' }}>
-            <Heatmap data={maintenanceTickets} />
+            <BarChart data={deptCategoryData.length > 0 ? deptCategoryData : [{ label: 'No Allocations', value: 0 }]} />
           </div>
         </Card>
       </div>

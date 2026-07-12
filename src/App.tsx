@@ -18,9 +18,6 @@ import AssetDirectory from './pages/dashboard/AssetDirectory';
 import RegisterAsset from './pages/dashboard/RegisterAsset';
 import AssetDetails from './pages/dashboard/AssetDetails';
 import AssetAllocation from './pages/dashboard/AssetAllocation';
-import ResourceBooking from './pages/dashboard/ResourceBooking';
-import Maintenance from './pages/dashboard/Maintenance';
-import Audit from './pages/dashboard/Audit';
 import Reports from './pages/dashboard/Reports';
 import NotificationsPage from './pages/dashboard/NotificationsPage';
 import ActivityLogs from './pages/dashboard/ActivityLogs';
@@ -118,42 +115,9 @@ export const AppContent: React.FC = () => {
         <Route
           path="/dashboard/allocations"
           element={
-            <AuthGuard>
+            <RoleGuard allowedRoles={['Administrator', 'Asset Manager', 'Department Head']}>
               <DashboardLayout>
                 <AssetAllocation />
-              </DashboardLayout>
-            </AuthGuard>
-          }
-        />
-
-        <Route
-          path="/dashboard/bookings"
-          element={
-            <AuthGuard>
-              <DashboardLayout>
-                <ResourceBooking />
-              </DashboardLayout>
-            </AuthGuard>
-          }
-        />
-
-        <Route
-          path="/dashboard/maintenance"
-          element={
-            <AuthGuard>
-              <DashboardLayout>
-                <Maintenance />
-              </DashboardLayout>
-            </AuthGuard>
-          }
-        />
-
-        <Route
-          path="/dashboard/audit"
-          element={
-            <RoleGuard allowedRoles={['Administrator']}>
-              <DashboardLayout>
-                <Audit />
               </DashboardLayout>
             </RoleGuard>
           }

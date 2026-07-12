@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS asset_categories (
   organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
   name            VARCHAR(255) NOT NULL,
   description     TEXT,
+  sku_prefix      VARCHAR(50),
+  total_units     INT NOT NULL DEFAULT 0,
+  allocated_units INT NOT NULL DEFAULT 0,
+  available_units INT NOT NULL DEFAULT 0,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at      TIMESTAMPTZ,
@@ -99,6 +103,19 @@ CREATE TABLE IF NOT EXISTS asset_categories (
 );
 
 CREATE INDEX idx_asset_categories_org ON asset_categories(organization_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS department_assets (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  department_id   UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  category_id     UUID NOT NULL REFERENCES asset_categories(id) ON DELETE CASCADE,
+  allocated_units INT NOT NULL DEFAULT 0,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (department_id, category_id)
+);
+
+CREATE INDEX idx_department_assets_dept ON department_assets(department_id);
+CREATE INDEX idx_department_assets_category ON department_assets(category_id);
 
 -- ─── 5. ASSETS ─────────────────────────────────────────────
 

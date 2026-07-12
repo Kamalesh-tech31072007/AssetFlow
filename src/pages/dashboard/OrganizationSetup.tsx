@@ -7,7 +7,7 @@ import { SearchBar } from '../../components/common/SearchBar';
 import { Badge } from '../../components/common/Badge';
 import { Alert } from '../../components/common/Alert';
 import { Modal } from '../../components/common/Modal';
-import { ShieldAlert, Award, Building, Tag } from 'lucide-react';
+import { ShieldAlert, Award, Building } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -16,16 +16,11 @@ const departmentSchema = z.object({
   name: z.string().min(2, 'Department name must be at least 2 characters.'),
   description: z.string().optional(),
   headUserId: z.string().optional(),
+  email: z.string().email('Invalid email').optional().or(z.literal('')),
+  phone: z.string().optional(),
 });
 
 type DepartmentFormValues = z.infer<typeof departmentSchema>;
-
-const categorySchema = z.object({
-  name: z.string().min(2, 'Category name must be at least 2 characters.'),
-  description: z.string().optional(),
-});
-
-type CategoryFormValues = z.infer<typeof categorySchema>;
 
 export const OrganizationSetup: React.FC = () => {
   const {
@@ -33,27 +28,21 @@ export const OrganizationSetup: React.FC = () => {
     promoteEmployee,
     currentUser,
     departments,
-    categories,
     createDepartment,
     deactivateDepartment,
-    createCategory,
-    deleteCategory,
     assignUserDepartment,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'departments' | 'categories' | 'employees'>('employees');
+  const [activeTab, setActiveTab] = useState<'departments' | 'employees'>('employees');
   const [searchQuery, setSearchQuery] = useState('');
-  
-  // Modals state
+
   const [isPromoteOpen, setIsPromoteOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [roleToPromote, setRoleToPromote] = useState<UserRole>('Employee');
   const [deptToAssign, setDeptToAssign] = useState<string>('');
 
   const [isAddDeptOpen, setIsAddDeptOpen] = useState(false);
-  const [isAddCatOpen, setIsAddCatOpen] = useState(false);
 
-  // React Hook Form for Department
   const {
     register: registerDept,
     handleSubmit: handleDeptSubmit,
@@ -65,20 +54,8 @@ export const OrganizationSetup: React.FC = () => {
       name: '',
       description: '',
       headUserId: '',
-    },
-  });
-
-  // React Hook Form for Category
-  const {
-    register: registerCat,
-    handleSubmit: handleCatSubmit,
-    reset: resetCat,
-    formState: { errors: catErrors, isSubmitting: isSubmittingCat },
-  } = useForm<CategoryFormValues>({
-    resolver: zodResolver(categorySchema),
-    defaultValues: {
-      name: '',
-      description: '',
+      email: '',
+      phone: '',
     },
   });
 
@@ -95,7 +72,7 @@ export const OrganizationSetup: React.FC = () => {
       await assignUserDepartment(selectedUser.id, deptToAssign || null);
       setIsPromoteOpen(false);
       setSelectedUser(null);
-      alert(`User permissions and department assignment updated.`);
+      alert('User permissions and department assignment updated.');
     }
   };
 
@@ -104,18 +81,11 @@ export const OrganizationSetup: React.FC = () => {
       name: values.name,
       description: values.description,
       headUserId: values.headUserId || undefined,
+      email: values.email || undefined,
+      phone: values.phone || undefined,
     });
     setIsAddDeptOpen(false);
     resetDept();
-  };
-
-  const onAddCatSubmit = async (values: CategoryFormValues) => {
-    await createCategory({
-      name: values.name,
-      description: values.description,
-    });
-    setIsAddCatOpen(false);
-    resetCat();
   };
 
   const filteredEmployees = users.filter((u) => {
@@ -127,19 +97,13 @@ export const OrganizationSetup: React.FC = () => {
     d.name.toLowerCase().includes(searchQuery.toLowerCase()) || (d.headName && d.headName.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
-  const filteredCategories = categories.filter((c) =>
-    c.name.toLowerCase().includes(searchQuery.toLowerCase()) || c.code.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Header */}
       <div>
         <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Organization Setup</h1>
-        <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Configure structural divisions, item categories, and user directory accesses.</p>
+        <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Configure structural divisions and employee directory access.</p>
       </div>
 
-      {/* Tabs Menu */}
       <div className="tabs-container">
         <button
           className={`tab-btn ${activeTab === 'employees' ? 'active' : ''}`}
@@ -153,15 +117,8 @@ export const OrganizationSetup: React.FC = () => {
         >
           Departments
         </button>
-        <button
-          className={`tab-btn ${activeTab === 'categories' ? 'active' : ''}`}
-          onClick={() => { setActiveTab('categories'); setSearchQuery(''); }}
-        >
-          Asset Categories
-        </button>
       </div>
 
-      {/* Toolbar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
         <SearchBar
           value={searchQuery}
@@ -169,24 +126,14 @@ export const OrganizationSetup: React.FC = () => {
           placeholder={`Search ${activeTab}...`}
         />
         <div style={{ display: 'flex', gap: '12px' }}>
-          {activeTab !== 'employees' && (
-            <Button
-              variant="primary"
-              onClick={() => {
-                if (activeTab === 'departments') {
-                  setIsAddDeptOpen(true);
-                } else {
-                  setIsAddCatOpen(true);
-                }
-              }}
-            >
-              Add {activeTab === 'departments' ? 'Department' : 'Category'}
+          {activeTab === 'departments' && (
+            <Button variant="primary" onClick={() => setIsAddDeptOpen(true)}>
+              Add Department
             </Button>
           )}
         </div>
       </div>
 
-      {/* Tab Panels */}
       {activeTab === 'employees' && (
         <Card title="Corporate Directory" subtitle="Manage all employee roles and permission overrides.">
           {filteredEmployees.length === 0 ? (
@@ -250,8 +197,9 @@ export const OrganizationSetup: React.FC = () => {
               columns={[
                 { header: 'Department Name', accessor: 'name' },
                 { header: 'Department Head', accessor: 'headName' },
-                { header: 'Staff Members', accessor: (row) => `${row.staffCount} Employees` },
-                { header: 'Description', accessor: 'description' },
+                { header: 'Staff', accessor: (row) => `${row.staffCount} members` },
+                { header: 'Assets', accessor: (row) => `${row.assetCount || 0} allocated` },
+                { header: 'Email', accessor: (row) => row.email || '—' },
                 {
                   header: 'Action',
                   accessor: (row) => (
@@ -276,44 +224,6 @@ export const OrganizationSetup: React.FC = () => {
         </Card>
       )}
 
-      {activeTab === 'categories' && (
-        <Card title="Asset Categories" subtitle="Hardware and item classification groups.">
-          {filteredCategories.length === 0 ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              No categories registered.
-            </div>
-          ) : (
-            <Table
-              columns={[
-                { header: 'Category Name', accessor: 'name' },
-                { header: 'SKU Prefix Code', accessor: (row) => <Badge variant="info">{row.code}</Badge> },
-                { header: 'Total Units', accessor: (row) => `${row.count} items` },
-                { header: 'Description', accessor: 'description' },
-                {
-                  header: 'Action',
-                  accessor: (row) => (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        if (window.confirm(`Delete category "${row.name}"?`)) {
-                          deleteCategory(row.id);
-                        }
-                      }}
-                      style={{ color: 'var(--danger)' }}
-                    >
-                      Delete
-                    </Button>
-                  ),
-                },
-              ]}
-              data={filteredCategories}
-            />
-          )}
-        </Card>
-      )}
-
-      {/* Role Promotion Modal */}
       <Modal
         isOpen={isPromoteOpen}
         onClose={() => setIsPromoteOpen(false)}
@@ -376,7 +286,6 @@ export const OrganizationSetup: React.FC = () => {
         )}
       </Modal>
 
-      {/* Add Department Modal */}
       <Modal
         isOpen={isAddDeptOpen}
         onClose={() => setIsAddDeptOpen(false)}
@@ -424,53 +333,37 @@ export const OrganizationSetup: React.FC = () => {
               className="form-input"
               style={{ background: 'var(--sidebar-bg)', width: '100%' }}
             >
-              <option value="">No Head Assigned (General staff)</option>
-              {users.map(u => (
+              <option value="">No Head Assigned</option>
+              {users.map((u) => (
                 <option key={u.id} value={u.id}>{u.firstName} {u.lastName} ({u.email})</option>
               ))}
             </select>
           </div>
-        </form>
-      </Modal>
 
-      {/* Add Category Modal */}
-      <Modal
-        isOpen={isAddCatOpen}
-        onClose={() => setIsAddCatOpen(false)}
-        title="Create New Asset Category"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setIsAddCatOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={handleCatSubmit(onAddCatSubmit)} isLoading={isSubmittingCat}>Create Category</Button>
-          </>
-        }
-      >
-        <form onSubmit={handleCatSubmit(onAddCatSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="cat-name">Category Name</label>
-            <div style={{ position: 'relative' }}>
-              <Tag size={16} style={{ position: 'absolute', left: '12px', top: '14px', color: 'var(--text-muted)' }} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="dept-email">Department Email</label>
               <input
-                id="cat-name"
-                type="text"
-                placeholder="e.g. Virtual Reality Displays"
-                {...registerCat('name')}
+                id="dept-email"
+                type="email"
+                placeholder="e.g. it@company.com"
+                {...registerDept('email')}
                 className="form-input"
-                style={{ paddingLeft: '40px', width: '100%' }}
+                style={{ width: '100%' }}
+              />
+              {deptErrors.email && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{deptErrors.email.message}</p>}
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="dept-phone">Department Phone</label>
+              <input
+                id="dept-phone"
+                type="text"
+                placeholder="e.g. +1 555 0100"
+                {...registerDept('phone')}
+                className="form-input"
+                style={{ width: '100%' }}
               />
             </div>
-            {catErrors.name && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{catErrors.name.message}</p>}
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="cat-desc">Description</label>
-            <textarea
-              id="cat-desc"
-              placeholder="e.g. Ergo workstations, monitors..."
-              {...registerCat('description')}
-              className="form-input"
-              style={{ width: '100%', minHeight: '80px', padding: '12px' }}
-            />
           </div>
         </form>
       </Modal>
