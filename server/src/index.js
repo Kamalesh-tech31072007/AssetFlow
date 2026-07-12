@@ -19,6 +19,7 @@ const path    = require('path');
 
 const { pool }      = require('./db/pool');
 const { seedAdmin } = require('./db/seed');
+const { initDb }    = require('./db/init');
 
 // Route modules
 const authRoutes         = require('./routes/auth');
@@ -104,7 +105,14 @@ async function startServer() {
     process.exit(1);
   }
 
-  // 2. Seed the default admin account (idempotent — safe to run every time)
+  // 2. Initialize schema if needed
+  try {
+    await initDb();
+  } catch (err) {
+    console.warn('[Startup] Schema initialization failed (non-fatal):', err.message);
+  }
+
+  // 3. Seed the default admin account (idempotent — safe to run every time)
   try {
     await seedAdmin();
   } catch (err) {
