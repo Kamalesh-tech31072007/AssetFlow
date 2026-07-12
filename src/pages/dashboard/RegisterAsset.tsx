@@ -5,44 +5,71 @@ import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { UploadComponent } from '../../components/common/UploadComponent';
 import { ArrowLeft, Laptop, Calendar, DollarSign, MapPin, Tag } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
+
+const assetSchema = z.object({
+  name: z.string().min(2, 'Asset reference name must be at least 2 characters.'),
+  categoryId: z.string().min(1, 'Category is required.'),
+  sku: z.string().min(2, 'SKU Code / Barcode is required.'),
+  purchaseDate: z.string().min(1, 'Purchase date is required.'),
+  cost: z.number().min(0, 'Purchase cost must be a positive number.'),
+  location: z.string().min(2, 'Storage location is required.'),
+});
+
+type AssetFormValues = z.infer<typeof assetSchema>;
 
 export const RegisterAsset: React.FC = () => {
-  const { registerAsset } = useApp();
+  const { registerAsset, categories } = useApp();
   const navigate = useNavigate();
-
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Laptops');
-  const [sku, setSku] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState('');
-  const [cost, setCost] = useState('');
-  const [location, setLocation] = useState('');
   const [uploadedDoc, setUploadedDoc] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    watch,
+    formState: { errors, isSubmitting },
+  } = useForm<AssetFormValues>({
+    resolver: zodResolver(assetSchema),
+    defaultValues: {
+      name: '',
+      categoryId: categories[0]?.id || '',
+      sku: '',
+      purchaseDate: new Date().toISOString().split('T')[0],
+      cost: 0,
+      location: '',
+    },
+  });
 
-    if (!name || !sku || !purchaseDate || !cost || !location) {
-      alert('Please fill out all required parameters.');
-      return;
-    }
-
-    registerAsset({
-      name,
-      category,
-      sku,
-      purchaseDate,
-      cost: Number(cost),
-      location,
-    });
-
-    alert('Asset successfully logged into company registers.');
-    navigate('/dashboard/assets');
-  };
+  const categoryIdVal = watch('categoryId');
 
   const handleGenSku = () => {
-    const prefix = category.substring(0, 3).toUpperCase();
+    const activeCat = categories.find((c) => c.id === categoryIdVal);
+    const prefix = activeCat ? activeCat.name.substring(0, 3).toUpperCase() : 'AST';
     const random = Math.floor(1000 + Math.random() * 9000);
-    setSku(`${prefix}-${random}`);
+    setValue('sku', `${prefix}-${random}`, { shouldValidate: true });
+  };
+
+  const onSubmit = async (values: AssetFormValues) => {
+    try {
+      const activeCat = categories.find((c) => c.id === values.categoryId);
+      await registerAsset({
+        name: values.name,
+        category: activeCat ? activeCat.name : 'General',
+        categoryId: values.categoryId,
+        sku: values.sku,
+        purchaseDate: values.purchaseDate,
+        cost: values.cost,
+        location: values.location,
+      });
+
+      alert('Asset successfully logged into company registers.');
+      navigate('/dashboard/assets');
+    } catch (err: any) {
+      alert('Failed to register asset: ' + err.message);
+    }
   };
 
   return (
@@ -58,7 +85,7 @@ export const RegisterAsset: React.FC = () => {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
         <Card title="Asset Properties Form" subtitle="Provide specifications and procurement records for the resource item.">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             
@@ -70,14 +97,13 @@ export const RegisterAsset: React.FC = () => {
                 <input
                   id="asset-name"
                   type="text"
-                  required
                   placeholder="e.g. MacBook Pro M3 16-inch Space Black"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  {...register('name')}
                   className="form-input"
                   style={{ paddingLeft: '40px', width: '100%' }}
                 />
               </div>
+              {errors.name && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.name.message}</p>}
             </div>
 
             {/* Grid for parameters */}
@@ -89,18 +115,17 @@ export const RegisterAsset: React.FC = () => {
                   <Tag size={16} style={{ position: 'absolute', left: '12px', top: '14px', color: 'var(--text-muted)' }} />
                   <select
                     id="asset-category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    {...register('categoryId')}
                     className="form-input"
                     style={{ paddingLeft: '40px', width: '100%', background: 'var(--sidebar-bg)' }}
                   >
-                    <option value="Laptops">Laptops</option>
-                    <option value="Tablets">Tablets</option>
-                    <option value="Displays">Displays</option>
-                    <option value="Furniture">Furniture</option>
-                    <option value="AV Equipment">AV Equipment</option>
+                    <option value="">Select Category</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
                   </select>
                 </div>
+                {errors.categoryId && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.categoryId.message}</p>}
               </div>
 
               {/* SKU */}
@@ -114,13 +139,12 @@ export const RegisterAsset: React.FC = () => {
                 <input
                   id="asset-sku"
                   type="text"
-                  required
                   placeholder="e.g. LAP-8032"
-                  value={sku}
-                  onChange={(e) => setSku(e.target.value)}
+                  {...register('sku')}
                   className="form-input"
                   style={{ width: '100%' }}
                 />
+                {errors.sku && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.sku.message}</p>}
               </div>
 
               {/* Purchase Date */}
@@ -131,13 +155,12 @@ export const RegisterAsset: React.FC = () => {
                   <input
                     id="purchase-date"
                     type="date"
-                    required
-                    value={purchaseDate}
-                    onChange={(e) => setPurchaseDate(e.target.value)}
+                    {...register('purchaseDate')}
                     className="form-input"
                     style={{ paddingLeft: '40px', width: '100%' }}
                   />
                 </div>
+                {errors.purchaseDate && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.purchaseDate.message}</p>}
               </div>
 
               {/* Cost */}
@@ -148,33 +171,31 @@ export const RegisterAsset: React.FC = () => {
                   <input
                     id="purchase-cost"
                     type="number"
-                    required
                     placeholder="e.g. 1499"
-                    value={cost}
-                    onChange={(e) => setCost(e.target.value)}
+                    {...register('cost', { valueAsNumber: true })}
                     className="form-input"
                     style={{ paddingLeft: '40px', width: '100%' }}
                   />
                 </div>
+                {errors.cost && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.cost.message}</p>}
               </div>
             </div>
 
             {/* Location */}
             <div className="form-group">
-              <label className="form-label" htmlFor="asset-location">Storage Location Gutter</label>
+              <label className="form-label" htmlFor="asset-location">Storage Location</label>
               <div style={{ position: 'relative' }}>
                 <MapPin size={16} style={{ position: 'absolute', left: '12px', top: '14px', color: 'var(--text-muted)' }} />
                 <input
                   id="asset-location"
                   type="text"
-                  required
                   placeholder="e.g. HQ - 4th Floor Storage C"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
+                  {...register('location')}
                   className="form-input"
                   style={{ paddingLeft: '40px', width: '100%' }}
                 />
               </div>
+              {errors.location && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.location.message}</p>}
             </div>
           </div>
         </Card>
@@ -189,7 +210,7 @@ export const RegisterAsset: React.FC = () => {
           <Button variant="secondary" type="button" onClick={() => navigate('/dashboard/assets')}>
             Discard Forms
           </Button>
-          <Button variant="primary" type="submit" style={{ minWidth: '150px' }}>
+          <Button variant="primary" type="submit" isLoading={isSubmitting} style={{ minWidth: '150px' }}>
             Register Resource
           </Button>
         </div>
@@ -197,4 +218,5 @@ export const RegisterAsset: React.FC = () => {
     </div>
   );
 };
+
 export default RegisterAsset;

@@ -31,6 +31,8 @@ const maintenanceRoutes  = require('./routes/maintenance');
 const auditRoutes        = require('./routes/audit');
 const notificationRoutes = require('./routes/notifications');
 const activityRoutes     = require('./routes/activity');
+const departmentRoutes   = require('./routes/departments');
+const categoryRoutes     = require('./routes/categories');
 
 const app  = express();
 const PORT = process.env.PORT || 5000;
@@ -67,6 +69,8 @@ app.use('/api/maintenance',   maintenanceRoutes);
 app.use('/api/audit',         auditRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/activity-logs', activityRoutes);
+app.use('/api/departments',   departmentRoutes);
+app.use('/api/categories',    categoryRoutes);
 
 // ─── Health Check ─────────────────────────────────────────────────
 

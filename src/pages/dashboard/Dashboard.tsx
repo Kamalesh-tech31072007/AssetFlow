@@ -2,7 +2,6 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
-import { StatusBadge } from '../../components/common/StatusBadge';
 import { BarChart, LineChart, DonutChart, Heatmap } from '../../components/common/VisualPlaceholders';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -12,22 +11,57 @@ import {
   Clock,
   ArrowRightLeft,
   CalendarDays,
-  PlusCircle,
-  AlertTriangle,
-  ClipboardList
+  PlusCircle
 } from 'lucide-react';
 
 export const Dashboard: React.FC = () => {
-  const { assets, allocations, bookings, maintenanceTickets, transferRequests, activityLogs } = useApp();
+  const { assets, allocations, bookings, maintenanceTickets, transferRequests, activityLogs, categories, departments } = useApp();
   const navigate = useNavigate();
 
   // Computations based on current state
   const availableCount = assets.filter((a) => a.status === 'Available').length;
   const allocatedCount = assets.filter((a) => a.status === 'Allocated').length;
   const maintenanceToday = maintenanceTickets.filter((t) => t.status !== 'Resolved').length;
-  const upcomingReturns = allocations.filter((al) => al.status === 'Active').length; // Mock returns
+  const upcomingReturns = allocations.length;
   const pendingTransfers = transferRequests.filter((tr) => tr.status === 'Pending').length;
   const activeBookings = bookings.filter((b) => b.status !== 'Cancelled').length;
+
+  // ─── Chart Data Mapping ──────────────────────────────────────────
+
+  // 1. Line Chart: Monthly Bookings Usage
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const curYear = new Date().getFullYear();
+  const lineChartData = months.map((m, idx) => {
+    const count = bookings.filter(b => {
+      const d = new Date(b.date);
+      return d.getMonth() === idx && d.getFullYear() === curYear;
+    }).length;
+    return { label: m, value: count };
+  });
+
+  // 2. Bar Chart: Asset Category Split
+  const barChartData = categories.map(cat => ({
+    label: cat.name,
+    value: assets.filter(a => a.category === cat.name).length
+  })).filter(d => d.value > 0);
+
+  const finalBarData = barChartData.length > 0 ? barChartData : [
+    { label: 'Laptops', value: 0 },
+    { label: 'Tablets', value: 0 },
+    { label: 'Displays', value: 0 },
+  ];
+
+  // 3. Donut Chart: Department Distribution
+  const colors = ['var(--primary)', 'var(--info)', 'var(--success)', 'var(--warning)', '#f43f5e', '#ec4899', '#3b82f6'];
+  const donutChartData = departments.map((d, idx) => ({
+    label: d.name,
+    value: d.staffCount || 1,
+    color: colors[idx % colors.length]
+  }));
+
+  const finalDonutData = donutChartData.length > 0 ? donutChartData : [
+    { label: 'No Departments', value: 1, color: 'var(--text-muted)' }
+  ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
@@ -90,17 +124,17 @@ export const Dashboard: React.FC = () => {
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
         {/* Main Charts */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <Card title="Booking Resource Usage History" subtitle="Simulated monthly metrics for shared equipment and workspaces">
-            <LineChart />
+          <Card title="Booking Resource Usage History" subtitle="Active monthly count of scheduled bookings and resource checks">
+            <LineChart data={lineChartData} />
           </Card>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
             <Card title="Asset Category Split" subtitle="Inventory units grouped by catalog types">
-              <BarChart />
+              <BarChart data={finalBarData} />
             </Card>
             
             <Card title="Department Distribution" subtitle="Active resource allocations per corporate division">
-              <DonutChart />
+              <DonutChart data={finalDonutData} />
             </Card>
           </div>
         </div>
@@ -156,4 +190,5 @@ export const Dashboard: React.FC = () => {
     </div>
   );
 };
+
 export default Dashboard;

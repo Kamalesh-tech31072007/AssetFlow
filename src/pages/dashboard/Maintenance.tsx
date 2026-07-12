@@ -1,41 +1,58 @@
 import React, { useState } from 'react';
-import { useApp } from '../../context/AppContext';
+import { useApp, MaintenanceTicket } from '../../context/AppContext';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { KanbanBoard } from '../../components/common/VisualPlaceholders';
-import { PlusCircle, Wrench, AlertTriangle } from 'lucide-react';
+import { PlusCircle } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
+
+const maintenanceSchema = z.object({
+  assetId: z.string().min(1, 'Please select an asset.'),
+  priority: z.enum(['Low', 'Medium', 'High']),
+  issue: z.string().min(5, 'Issue details must be at least 5 characters.'),
+});
+
+type MaintenanceFormValues = z.infer<typeof maintenanceSchema>;
 
 export const Maintenance: React.FC = () => {
   const { assets, createMaintenanceTicket } = useApp();
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Form State
-  const [assetId, setAssetId] = useState('');
-  const [issue, setIssue] = useState('');
-  const [priority, setPriority] = useState<'Low' | 'Medium' | 'High'>('Medium');
+  // React Hook Form
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<MaintenanceFormValues>({
+    resolver: zodResolver(maintenanceSchema),
+    defaultValues: {
+      assetId: '',
+      priority: 'Medium',
+      issue: '',
+    },
+  });
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!assetId || !issue) {
-      alert('Please fill out all fields.');
-      return;
-    }
-
-    const asset = assets.find((a) => a.id === assetId);
+  const onSubmit = async (values: MaintenanceFormValues) => {
+    const asset = assets.find((a) => a.id === values.assetId);
     if (asset) {
-      createMaintenanceTicket({
-        assetId: asset.id,
-        assetName: asset.name,
-        issue,
-        priority,
-      });
+      try {
+        await createMaintenanceTicket({
+          assetId: asset.id,
+          assetName: asset.name,
+          issue: values.issue,
+          priority: values.priority,
+        });
 
-      alert('Maintenance repair ticket successfully reported.');
-      setIsModalOpen(false);
-      setAssetId('');
-      setIssue('');
-      setPriority('Medium');
+        alert('Maintenance repair ticket successfully reported.');
+        setIsModalOpen(false);
+        reset();
+      } catch (err: any) {
+        alert('Failed to report maintenance ticket: ' + err.message);
+      }
     }
   };
 
@@ -67,20 +84,18 @@ export const Maintenance: React.FC = () => {
         footer={
           <>
             <Button variant="secondary" onClick={() => setIsModalOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={handleSubmit}>Log Ticket</Button>
+            <Button variant="primary" onClick={handleSubmit(onSubmit)} isLoading={isSubmitting}>Log Ticket</Button>
           </>
         }
       >
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Asset Choice */}
           <div className="form-group">
             <label className="form-label" htmlFor="maintenance-asset">Select Faulty Asset</label>
             <select
               id="maintenance-asset"
-              value={assetId}
-              onChange={(e) => setAssetId(e.target.value)}
+              {...register('assetId')}
               className="form-input"
-              required
               style={{ background: 'var(--sidebar-bg)' }}
             >
               <option value="">Select Asset...</option>
@@ -90,6 +105,7 @@ export const Maintenance: React.FC = () => {
                 </option>
               ))}
             </select>
+            {errors.assetId && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.assetId.message}</p>}
           </div>
 
           {/* Priority */}
@@ -97,8 +113,7 @@ export const Maintenance: React.FC = () => {
             <label className="form-label" htmlFor="maintenance-priority">Urgency Priority</label>
             <select
               id="maintenance-priority"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as any)}
+              {...register('priority')}
               className="form-input"
               style={{ background: 'var(--sidebar-bg)' }}
             >
@@ -106,6 +121,7 @@ export const Maintenance: React.FC = () => {
               <option value="Medium">Medium (Minor defects, crackling, color issues)</option>
               <option value="High">High (Total loss of function, system failure)</option>
             </select>
+            {errors.priority && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.priority.message}</p>}
           </div>
 
           {/* Issue Details */}
@@ -113,18 +129,18 @@ export const Maintenance: React.FC = () => {
             <label className="form-label" htmlFor="maintenance-issue">Describe Defect / Deficiencies</label>
             <textarea
               id="maintenance-issue"
-              required
               rows={3}
               placeholder="State clear, diagnostic descriptions of the issue..."
-              value={issue}
-              onChange={(e) => setIssue(e.target.value)}
+              {...register('issue')}
               className="form-input"
               style={{ resize: 'none' }}
             />
+            {errors.issue && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.issue.message}</p>}
           </div>
         </form>
       </Modal>
     </div>
   );
 };
+
 export default Maintenance;

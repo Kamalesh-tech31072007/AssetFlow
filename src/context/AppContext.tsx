@@ -9,6 +9,8 @@ import {
   auditApi,
   notificationsApi,
   activityApi,
+  departmentsApi,
+  categoriesApi,
   setToken,
   clearToken,
   getToken
@@ -114,6 +116,24 @@ export interface ActivityLog {
   timestamp: string;
 }
 
+export interface Department {
+  id: string;
+  name: string;
+  headName?: string;
+  headUserId?: string;
+  staffCount: number;
+  budget?: string;
+  description?: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  code: string;
+  count: number;
+  description?: string;
+}
+
 interface AppContextType {
   currentUser: User | null;
   users: User[];
@@ -125,13 +145,15 @@ interface AppContextType {
   auditCycles: AuditCycle[];
   notifications: SystemNotification[];
   activityLogs: ActivityLog[];
+  departments: Department[];
+  categories: Category[];
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
   registerUser: (userData: Omit<User, 'id' | 'role' | 'status'> & { password?: string }) => void;
   verifyOtp: (otp: string) => boolean; // Bypassed structurally
   verifyOtpApi: (email: string, otp: string) => Promise<boolean>;
   promoteEmployee: (userId: string, newRole: UserRole) => void;
-  registerAsset: (asset: Omit<Asset, 'id' | 'status'>) => void;
+  registerAsset: (asset: Omit<Asset, 'id' | 'status'> & { categoryId?: string }) => void;
   allocateAsset: (assetId: string, userId: string, dueDate: string) => void;
   requestTransfer: (assetId: string, toUserId: string) => void;
   approveTransfer: (requestId: string) => void;
@@ -144,6 +166,15 @@ interface AppContextType {
   markAllNotificationsRead: () => void;
   deleteAccount: (email: string) => void;
   refreshData: () => Promise<void>;
+  createDepartment: (dept: { name: string; description?: string; headUserId?: string }) => Promise<void>;
+  updateDepartment: (id: string, dept: { name?: string; description?: string; headUserId?: string }) => Promise<void>;
+  deactivateDepartment: (id: string) => Promise<void>;
+  createCategory: (cat: { name: string; description?: string }) => Promise<void>;
+  updateCategory: (id: string, cat: { name?: string; description?: string }) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
+  createAuditCycle: (audit: { name: string; description?: string; startDate: string; endDate: string }) => Promise<void>;
+  submitAuditRecord: (cycleId: string, record: { assetId: string; isFound: boolean; conditionNotes?: string; discrepancy?: string }) => Promise<void>;
+  getAuditRecords: (cycleId: string) => Promise<any[]>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -314,6 +345,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditCycles, setAuditCycles] = useState<AuditCycle[]>([]);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
 
   // Refresh all state fields from backend APIs
   const refreshData = async () => {
@@ -329,6 +362,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchedMaintenance,
         fetchedAudits,
         fetchedNotifications,
+        fetchedDepts,
+        fetchedCategories,
       ] = await Promise.all([
         usersApi.list().catch(() => []),
         assetsApi.list().catch(() => []),
@@ -338,6 +373,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         maintenanceApi.list().catch(() => []),
         auditApi.list().catch(() => []),
         notificationsApi.list().catch(() => []),
+        departmentsApi.list().catch(() => []),
+        categoriesApi.list().catch(() => []),
       ]);
 
       // Translate database formats to standard context representations
@@ -357,6 +394,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMaintenanceTickets(fetchedMaintenance.map(mapMaintenanceFromDb));
       setAuditCycles(fetchedAudits.map(mapAuditCycleFromDb));
       setNotifications(fetchedNotifications.map(mapNotificationFromDb));
+
+      // Map departments
+      setDepartments(fetchedDepts.map((d: any) => ({
+        id: d.id,
+        name: d.name,
+        headName: d.head_name || 'None Assigned',
+        headUserId: d.head_user_id || undefined,
+        staffCount: fetchedUsers.filter((u: any) => u.department_id === d.id).length,
+        budget: d.description ? (d.description.match(/\$[0-9,]+/)?.[0] || '$100,000') : '$100,000',
+        description: d.description || '',
+      })));
+
+      // Map categories
+      setCategories(fetchedCategories.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        code: c.name.substring(0, 3).toUpperCase(),
+        count: Number(c.asset_count || 0),
+        description: c.description || '',
+      })));
 
       // Activity logs loaded conditionally if ADMIN
       const me = await authApi.me();
@@ -470,7 +527,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const registerAsset = async (asset: Omit<Asset, 'id' | 'status'>) => {
+  const registerAsset = async (asset: Omit<Asset, 'id' | 'status'> & { categoryId?: string }) => {
     try {
       await assetsApi.create({
         name: asset.name,
@@ -478,6 +535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         purchaseDate: asset.purchaseDate,
         purchaseCost: asset.cost,
         location: asset.location,
+        categoryId: asset.categoryId,
       });
       await refreshData();
     } catch (err) {
@@ -602,6 +660,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout();
   };
 
+  const createDepartment = async (dept: { name: string; description?: string; headUserId?: string }) => {
+    try {
+      await departmentsApi.create(dept);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to create department: ' + err.message);
+    }
+  };
+
+  const updateDepartment = async (id: string, dept: { name?: string; description?: string; headUserId?: string }) => {
+    try {
+      await departmentsApi.update(id, dept);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to update department: ' + err.message);
+    }
+  };
+
+  const deactivateDepartment = async (id: string) => {
+    try {
+      await departmentsApi.delete(id);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to deactivate department: ' + err.message);
+    }
+  };
+
+  const createCategory = async (cat: { name: string; description?: string }) => {
+    try {
+      await categoriesApi.create(cat);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to create category: ' + err.message);
+    }
+  };
+
+  const updateCategory = async (id: string, cat: { name?: string; description?: string }) => {
+    try {
+      await categoriesApi.update(id, cat);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to update category: ' + err.message);
+    }
+  };
+
+  const deleteCategory = async (id: string) => {
+    try {
+      await categoriesApi.delete(id);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to delete category: ' + err.message);
+    }
+  };
+
+  const createAuditCycle = async (audit: { name: string; description?: string; startDate: string; endDate: string }) => {
+    try {
+      await auditApi.create(audit);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to create audit cycle: ' + err.message);
+    }
+  };
+
+  const submitAuditRecord = async (cycleId: string, record: { assetId: string; isFound: boolean; conditionNotes?: string; discrepancy?: string }) => {
+    try {
+      await auditApi.submitRecord(cycleId, record);
+      await refreshData();
+    } catch (err: any) {
+      alert('Failed to submit audit record: ' + err.message);
+    }
+  };
+
+  const getAuditRecords = async (cycleId: string) => {
+    try {
+      return await auditApi.getRecords(cycleId);
+    } catch (err: any) {
+      console.error(err);
+      return [];
+    }
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -615,6 +754,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditCycles,
         notifications,
         activityLogs,
+        departments,
+        categories,
         login,
         logout,
         registerUser,
@@ -634,6 +775,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markAllNotificationsRead,
         deleteAccount,
         refreshData,
+        createDepartment,
+        updateDepartment,
+        deactivateDepartment,
+        createCategory,
+        updateCategory,
+        deleteCategory,
+        createAuditCycle,
+        submitAuditRecord,
+        getAuditRecords,
       }}
     >
       {children}

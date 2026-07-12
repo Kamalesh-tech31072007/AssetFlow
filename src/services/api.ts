@@ -217,3 +217,63 @@ export const activityApi = {
 export const healthApi = {
   check: () => apiFetch<{ status: string; database: string }>('/health'),
 };
+
+// ─── Departments ──────────────────────────────────────────────────
+
+export interface DepartmentDb {
+  id: string;
+  name: string;
+  description?: string;
+  head_user_id?: string;
+  head_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const departmentsApi = {
+  list: () => apiFetch<DepartmentDb[]>('/departments'),
+  create: (data: { name: string; description?: string; headUserId?: string }) =>
+    apiFetch<DepartmentDb>('/departments', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  update: (id: string, data: { name?: string; description?: string; headUserId?: string }) =>
+    apiFetch<DepartmentDb>(`/departments/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  delete: (id: string) =>
+    apiFetch<{ message: string }>(`/departments/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+// ─── Categories ───────────────────────────────────────────────────
+
+export interface CategoryDb {
+  id: string;
+  name: string;
+  description?: string;
+  asset_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const categoriesApi = {
+  list: () => apiFetch<CategoryDb[]>('/categories'),
+  create: (data: { name: string; description?: string }) =>
+    apiFetch<CategoryDb>('/categories', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  update: (id: string, data: { name?: string; description?: string }) =>
+    apiFetch<CategoryDb>(`/categories/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  delete: (id: string) =>
+    apiFetch<{ message: string }>(`/categories/${id}`, {
+      method: 'DELETE',
+    }),
+};
+

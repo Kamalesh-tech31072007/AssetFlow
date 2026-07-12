@@ -4,55 +4,83 @@ import { Card } from '../../components/common/Card';
 import { Table } from '../../components/common/Table';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { Badge } from '../../components/common/Badge';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { BookingCalendar } from '../../components/common/VisualPlaceholders';
 import { Calendar, Plus, Clock, Info } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
+
+const bookingSchema = z.object({
+  resourceId: z.string().min(1, 'Please select a resource.'),
+  date: z.string().min(1, 'Please select a date.'),
+  startTime: z.string().min(1, 'Please select a start time.'),
+  endTime: z.string().min(1, 'Please select an end time.'),
+  purpose: z.string().min(3, 'Purpose must be at least 3 characters.'),
+}).refine(data => data.endTime > data.startTime, {
+  message: 'End time must be after start time.',
+  path: ['endTime'],
+});
+
+type BookingFormValues = z.infer<typeof bookingSchema>;
 
 export const ResourceBooking: React.FC = () => {
   const { bookings, createBooking, currentUser } = useApp();
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
-  
-  // Booking Form State
-  const [resourceId, setResourceId] = useState('res-1');
-  const [resourceName, setResourceName] = useState('Conference Room Alpha');
-  const [date, setDate] = useState('');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
-  const [purpose, setPurpose] = useState('');
 
-  const handleResourceChange = (val: string) => {
-    setResourceId(val);
-    if (val === 'res-1') setResourceName('Conference Room Alpha');
-    else if (val === 'res-2') setResourceName('3D Printer Lab');
-    else if (val === 'res-3') setResourceName('Virtual Reality Test Rig');
-    else setResourceName('General Hardware Testing Suite');
-  };
+  // React Hook Form
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<BookingFormValues>({
+    resolver: zodResolver(bookingSchema),
+    defaultValues: {
+      resourceId: 'res-1',
+      date: new Date().toISOString().split('T')[0],
+      startTime: '09:00',
+      endTime: '10:00',
+      purpose: '',
+    },
+  });
 
-  const handleBookingSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!date || !startTime || !endTime || !purpose) {
-      alert('Please fill out all booking details.');
-      return;
+  const getResourceName = (id: string): string => {
+    switch (id) {
+      case 'res-1': return 'Conference Room Alpha';
+      case 'res-2': return '3D Printer Lab';
+      case 'res-3': return 'Virtual Reality Test Rig';
+      default: return 'General Hardware Testing Suite';
     }
-
-    createBooking({
-      resourceId,
-      resourceName,
-      userId: currentUser?.id || 'u-1',
-      date,
-      startTime,
-      endTime,
-      purpose,
-    });
-
-    alert('Resource booking reservation request submitted successfully.');
-    setIsBookModalOpen(false);
-    setDate('');
-    setStartTime('');
-    setEndTime('');
-    setPurpose('');
   };
+
+  const onSubmit = async (values: BookingFormValues) => {
+    try {
+      const resourceName = getResourceName(values.resourceId);
+      await createBooking({
+        resourceId: values.resourceId,
+        resourceName,
+        userId: currentUser?.id || '',
+        date: values.date,
+        startTime: values.startTime,
+        endTime: values.endTime,
+        purpose: values.purpose,
+      });
+
+      alert('Resource booking reservation request submitted successfully.');
+      setIsBookModalOpen(false);
+      reset();
+    } catch (err: any) {
+      alert('Failed to reserve resource: ' + err.message);
+    }
+  };
+
+  // Get today's bookings for the daily space timeline
+  const todayStr = new Date().toISOString().split('T')[0];
+  const todayBookings = bookings
+    .filter((b) => b.date === todayStr && b.status !== 'Cancelled')
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -77,31 +105,37 @@ export const ResourceBooking: React.FC = () => {
 
           {/* Bookings Table */}
           <Card title="Active Reservations Directory" subtitle="Current schedule listings for physical spaces and corporate assets.">
-            <Table
-              columns={[
-                { header: 'Resource Item', accessor: 'resourceName' },
-                { header: 'Reserved By', accessor: 'userName' },
-                { header: 'Schedule Date', accessor: 'date' },
-                {
-                  header: 'Time Window',
-                  accessor: (row) => (
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem' }}>
-                      <Clock size={12} style={{ color: 'var(--primary)' }} />
-                      {row.startTime} - {row.endTime}
-                    </span>
-                  ),
-                },
-                {
-                  header: 'Purpose / Sync',
-                  accessor: 'purpose',
-                },
-                {
-                  header: 'Approval',
-                  accessor: (row) => <StatusBadge status={row.status} />,
-                },
-              ]}
-              data={bookings}
-            />
+            {bookings.length === 0 ? (
+              <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                No bookings available.
+              </div>
+            ) : (
+              <Table
+                columns={[
+                  { header: 'Resource Item', accessor: 'resourceName' },
+                  { header: 'Reserved By', accessor: 'userName' },
+                  { header: 'Schedule Date', accessor: 'date' },
+                  {
+                    header: 'Time Window',
+                    accessor: (row) => (
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem' }}>
+                        <Clock size={12} style={{ color: 'var(--primary)' }} />
+                        {row.startTime} - {row.endTime}
+                      </span>
+                    ),
+                  },
+                  {
+                    header: 'Purpose / Sync',
+                    accessor: 'purpose',
+                  },
+                  {
+                    header: 'Approval',
+                    accessor: (row) => <StatusBadge status={row.status} />,
+                  },
+                ]}
+                data={bookings}
+              />
+            )}
           </Card>
         </div>
 
@@ -127,31 +161,22 @@ export const ResourceBooking: React.FC = () => {
           {/* Timeline Placeholder */}
           <Card title="Daily Space Timeline" subtitle="Visual booking blocks for today.">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {/* Simple visual blocks representing daily scheduling timeline */}
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', width: '40px' }}>09:00</span>
-                <div style={{ flex: 1, height: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', padding: '6px 12px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Awaiting Reservations
+              {todayBookings.length === 0 ? (
+                <div style={{ padding: '24px 10px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.8rem', background: 'rgba(255,255,255,0.01)', borderRadius: '8px', border: '1px dashed rgba(255,255,255,0.05)' }}>
+                  No bookings scheduled for today.
                 </div>
-              </div>
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', width: '40px' }}>12:00</span>
-                <div style={{ flex: 1, height: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', padding: '6px 12px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Awaiting Reservations
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', width: '40px' }}>14:00</span>
-                <div style={{ flex: 1, height: '32px', background: 'var(--primary-light)', border: '1px solid var(--primary)', borderRadius: '6px', padding: '6px 12px', fontSize: '0.75rem', color: 'white', fontWeight: 600 }}>
-                  John Doe: Q3 Planning Sync (Conf Room Alpha)
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', width: '40px' }}>16:00</span>
-                <div style={{ flex: 1, height: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', padding: '6px 12px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Awaiting Reservations
-                </div>
-              </div>
+              ) : (
+                todayBookings.map((b) => (
+                  <div key={b.id} style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', width: '75px', fontFamily: 'monospace' }}>
+                      {b.startTime} - {b.endTime}
+                    </span>
+                    <div style={{ flex: 1, minHeight: '32px', background: 'var(--primary-light)', border: '1px solid var(--primary)', borderRadius: '6px', padding: '6px 12px', fontSize: '0.75rem', color: 'white', fontWeight: 600 }}>
+                      {b.userName}: {b.purpose} ({b.resourceName})
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </Card>
         </div>
@@ -165,19 +190,18 @@ export const ResourceBooking: React.FC = () => {
         footer={
           <>
             <Button variant="secondary" onClick={() => setIsBookModalOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={handleBookingSubmit}>Request Booking</Button>
+            <Button variant="primary" onClick={handleSubmit(onSubmit)} isLoading={isSubmitting}>Request Booking</Button>
           </>
         }
       >
-        <form onSubmit={handleBookingSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           
           {/* Resource Selection */}
           <div className="form-group">
             <label className="form-label" htmlFor="booking-resource">Select Shared Resource</label>
             <select
               id="booking-resource"
-              value={resourceId}
-              onChange={(e) => handleResourceChange(e.target.value)}
+              {...register('resourceId')}
               className="form-input"
               style={{ background: 'var(--sidebar-bg)' }}
             >
@@ -194,11 +218,10 @@ export const ResourceBooking: React.FC = () => {
             <input
               id="booking-date"
               type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              {...register('date')}
               className="form-input"
             />
+            {errors.date && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.date.message}</p>}
           </div>
 
           {/* Time row */}
@@ -208,11 +231,10 @@ export const ResourceBooking: React.FC = () => {
               <input
                 id="booking-start"
                 type="time"
-                required
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
+                {...register('startTime')}
                 className="form-input"
               />
+              {errors.startTime && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.startTime.message}</p>}
             </div>
             
             <div className="form-group">
@@ -220,11 +242,10 @@ export const ResourceBooking: React.FC = () => {
               <input
                 id="booking-end"
                 type="time"
-                required
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
+                {...register('endTime')}
                 className="form-input"
               />
+              {errors.endTime && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.endTime.message}</p>}
             </div>
           </div>
 
@@ -233,18 +254,18 @@ export const ResourceBooking: React.FC = () => {
             <label className="form-label" htmlFor="booking-purpose">Booking Purpose Description</label>
             <textarea
               id="booking-purpose"
-              required
               rows={3}
               placeholder="Provide a summary of the booking requirements..."
-              value={purpose}
-              onChange={(e) => setPurpose(e.target.value)}
+              {...register('purpose')}
               className="form-input"
               style={{ resize: 'none' }}
             />
+            {errors.purpose && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.purpose.message}</p>}
           </div>
         </form>
       </Modal>
     </div>
   );
 };
+
 export default ResourceBooking;

@@ -10,28 +10,50 @@ import { Drawer } from '../../components/common/Drawer';
 import { Badge } from '../../components/common/Badge';
 import { Alert } from '../../components/common/Alert';
 import { AllocationTimeline } from '../../components/common/VisualPlaceholders';
-import { PlusCircle, QrCode, FileSpreadsheet, Eye, ArrowRight } from 'lucide-react';
+import { PlusCircle, QrCode, FileSpreadsheet, Eye } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
+
+const allocationSchema = z.object({
+  assigneeId: z.string().min(1, 'Please select an employee.'),
+  dueDate: z.string().min(1, 'Please specify a return due date.'),
+});
+
+type AllocationFormValues = z.infer<typeof allocationSchema>;
 
 export const AssetDirectory: React.FC = () => {
   const { assets, users, allocateAsset, returnAsset } = useApp();
   const navigate = useNavigate();
-  
+
   const [searchVal, setSearchVal] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  
-  // Drawer & Allocation States
+
+  // Drawer States
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
-  
   const [isAllocating, setIsAllocating] = useState(false);
-  const [assigneeId, setAssigneeId] = useState('');
-  const [dueDate, setDueDate] = useState('');
+
+  // React Hook Form for Allocation
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<AllocationFormValues>({
+    resolver: zodResolver(allocationSchema),
+    defaultValues: {
+      assigneeId: '',
+      dueDate: '',
+    },
+  });
 
   // Filtering Logic
   const categories = ['All', ...new Set(assets.map((a) => a.category))];
-  
+
   const filteredAssets = assets.filter((a) => {
-    const matchesSearch = a.name.toLowerCase().includes(searchVal.toLowerCase()) || a.sku.toLowerCase().includes(searchVal.toLowerCase());
+    const matchesSearch =
+      a.name.toLowerCase().includes(searchVal.toLowerCase()) || a.sku.toLowerCase().includes(searchVal.toLowerCase());
     const matchesCategory = selectedCategory === 'All' || a.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
@@ -40,29 +62,69 @@ export const AssetDirectory: React.FC = () => {
     setSelectedAsset(asset);
     setIsDrawerOpen(true);
     setIsAllocating(false);
-    setAssigneeId('');
-    setDueDate('');
+    reset({
+      assigneeId: '',
+      dueDate: '',
+    });
   };
 
-  const handleAllocateSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedAsset && assigneeId && dueDate) {
-      allocateAsset(selectedAsset.id, assigneeId, dueDate);
-      alert(`Asset successfully assigned to user.`);
-      // Update drawer state to reflect allocation
-      const updatedAsset = assets.find(a => a.id === selectedAsset.id);
-      if (updatedAsset) setSelectedAsset(updatedAsset);
-      setIsAllocating(false);
+  const handleAllocateSubmit = async (values: AllocationFormValues) => {
+    if (selectedAsset) {
+      try {
+        await allocateAsset(selectedAsset.id, values.assigneeId, values.dueDate);
+        alert(`Asset successfully assigned to user.`);
+        
+        // Refresh local drawer state
+        const updatedAsset = assets.find((a) => a.id === selectedAsset.id);
+        if (updatedAsset) setSelectedAsset(updatedAsset);
+        setIsAllocating(false);
+        reset();
+      } catch (err: any) {
+        alert('Failed to allocate asset: ' + err.message);
+      }
     }
   };
 
-  const handleReturnAsset = () => {
+  const handleReturnAsset = async () => {
     if (selectedAsset && window.confirm('Confirm returning this asset back to general inventory?')) {
-      returnAsset(selectedAsset.id);
-      const updatedAsset = assets.find(a => a.id === selectedAsset.id);
-      if (updatedAsset) setSelectedAsset(updatedAsset);
-      alert('Asset returned successfully.');
+      try {
+        await returnAsset(selectedAsset.id);
+        const updatedAsset = assets.find((a) => a.id === selectedAsset.id);
+        if (updatedAsset) setSelectedAsset(updatedAsset);
+        alert('Asset returned successfully.');
+      } catch (err: any) {
+        alert('Failed to return asset: ' + err.message);
+      }
     }
+  };
+
+  const handleExportCSV = () => {
+    if (assets.length === 0) {
+      alert('No assets registered to export.');
+      return;
+    }
+    const headers = ['ID', 'Asset Name', 'Category', 'SKU', 'Status', 'Location', 'Procurement Date', 'Cost (USD)'];
+    const rows = assets.map((a) => [
+      a.id,
+      `"${a.name.replace(/"/g, '""')}"`,
+      a.category,
+      a.sku,
+      a.status,
+      `"${a.location.replace(/"/g, '""')}"`,
+      a.purchaseDate,
+      a.cost,
+    ]);
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,\uFEFF' +
+      [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `assetflow_inventory_${new Date().toISOString().substring(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -74,7 +136,7 @@ export const AssetDirectory: React.FC = () => {
           <p style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>Audited listing of hardware configurations, allocations, and operations.</p>
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
-          <Button variant="secondary" onClick={() => alert('Excel export feature is currently a mockup.')} leftIcon={<FileSpreadsheet size={16} />}>
+          <Button variant="secondary" onClick={handleExportCSV} leftIcon={<FileSpreadsheet size={16} />}>
             Export Inventory
           </Button>
           <Button variant="primary" onClick={() => navigate('/dashboard/assets/register')} leftIcon={<PlusCircle size={16} />}>
@@ -90,7 +152,7 @@ export const AssetDirectory: React.FC = () => {
           onChange={setSearchVal}
           placeholder="Filter by name or SKU..."
         />
-        
+
         {/* Category Filters */}
         <div style={{ display: 'flex', gap: '8px', overflowX: 'auto' }}>
           {categories.map((cat) => (
@@ -106,97 +168,60 @@ export const AssetDirectory: React.FC = () => {
         </div>
       </div>
 
-      {/* Directory Data Grid */}
-      <Card>
-        <Table
-          columns={[
-            {
-              header: 'Asset Name',
-              accessor: (row) => (
-                <div>
-                  <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{row.name}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{row.category}</div>
-                </div>
-              ),
-            },
-            {
-              header: 'SKU / Code',
-              accessor: (row) => <code style={{ fontSize: '0.85rem', color: '#c084fc' }}>{row.sku}</code>,
-            },
-            {
-              header: 'Location',
-              accessor: 'location',
-            },
-            {
-              header: 'Market Cost',
-              accessor: (row) => `$${row.cost.toLocaleString()}`,
-            },
-            {
-              header: 'Status',
-              accessor: (row) => <StatusBadge status={row.status} />,
-            },
-            {
-              header: 'QR',
-              accessor: (row) => (
-                <QrCode
-                  size={16}
-                  style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    alert(`QR Code reference ID: ${row.qrCode}`);
-                  }}
-                />
-              ),
-            },
-          ]}
-          data={filteredAssets}
-          onRowClick={handleRowClick}
-        />
+      {/* Main List Table */}
+      <Card title="Active Hardware Inventory" subtitle="List of equipment configured in local departments.">
+        {filteredAssets.length === 0 ? (
+          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            No assets registered.
+          </div>
+        ) : (
+          <Table
+            columns={[
+              { header: 'Asset SKU Code', accessor: (row) => <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{row.sku}</span> },
+              { header: 'Asset Reference Name', accessor: 'name' },
+              { header: 'Catalog Category', accessor: 'category' },
+              { header: 'Location Gutter', accessor: 'location' },
+              {
+                header: 'Operations Status',
+                accessor: (row) => <StatusBadge status={row.status} />,
+              },
+              {
+                header: 'Custodian Action',
+                accessor: (row) => (
+                  <Button variant="ghost" size="sm" onClick={() => handleRowClick(row)}>
+                    Manage Asset
+                  </Button>
+                ),
+              },
+            ]}
+            data={filteredAssets}
+          />
+        )}
       </Card>
 
-      {/* DETAILS DRAWER */}
-      <Drawer
-        isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
-        title="Asset Specification Details"
-        footer={
-          <div style={{ display: 'flex', width: '100%', gap: '12px' }}>
-            <Button variant="secondary" onClick={() => setIsDrawerOpen(false)} style={{ flex: 1 }}>Close Drawer</Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setIsDrawerOpen(false);
-                navigate(`/dashboard/assets/${selectedAsset?.id}`);
-              }}
-              rightIcon={<ArrowRight size={16} />}
-              style={{ flex: 1 }}
-            >
-              Full Page Detail
-            </Button>
-          </div>
-        }
-      >
+      {/* Details/Allocation Side Drawer */}
+      <Drawer isOpen={isDrawerOpen} onClose={() => setIsDrawerOpen(false)} title="Equipment custody operations">
         {selectedAsset && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            {/* Top overview card */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', padding: '20px 0' }}>
+            {/* Asset Header Info */}
             <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', display: 'grid', placeContent: 'center' }}>
-                <QrCode size={24} style={{ color: 'var(--primary)' }} />
+              <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', display: 'grid', placeContent: 'center', color: 'var(--primary)' }}>
+                <QrCode size={24} />
               </div>
               <div>
-                <h4 style={{ fontSize: '1.1rem', fontWeight: 700 }}>{selectedAsset.name}</h4>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Reference: {selectedAsset.sku}</p>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{selectedAsset.name}</h4>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{selectedAsset.sku}</span>
               </div>
             </div>
 
-            {/* Spec grid */}
+            {/* Metrics */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', fontSize: '0.85rem' }}>
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Location Gutter:</span>
+                <span style={{ color: 'var(--text-muted)' }}>Location Area:</span>
                 <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.location}</p>
               </div>
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Asset Class:</span>
+                <span style={{ color: 'var(--text-muted)' }}>Asset Category:</span>
                 <p style={{ fontWeight: 600, marginTop: '2px' }}>{selectedAsset.category}</p>
               </div>
               <div>
@@ -212,7 +237,7 @@ export const AssetDirectory: React.FC = () => {
             {/* Allocation state */}
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '20px' }}>
               <h5 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px' }}>Custodian Overrides</h5>
-              
+
               {selectedAsset.status === 'Allocated' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <Alert variant="success">
@@ -232,15 +257,13 @@ export const AssetDirectory: React.FC = () => {
                     Allocate to Custodian
                   </Button>
                 ) : (
-                  <form onSubmit={handleAllocateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <form onSubmit={handleSubmit(handleAllocateSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     <div className="form-group">
                       <label className="form-label" htmlFor="assignee-select">Assign to Employee</label>
                       <select
                         id="assignee-select"
-                        value={assigneeId}
-                        onChange={(e) => setAssigneeId(e.target.value)}
+                        {...register('assigneeId')}
                         className="form-input"
-                        required
                         style={{ background: 'var(--sidebar-bg)' }}
                       >
                         <option value="">Choose Employee...</option>
@@ -250,25 +273,25 @@ export const AssetDirectory: React.FC = () => {
                           </option>
                         ))}
                       </select>
+                      {errors.assigneeId && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.assigneeId.message}</p>}
                     </div>
-                    
+
                     <div className="form-group">
                       <label className="form-label" htmlFor="due-date">Due Return Date</label>
                       <input
                         id="due-date"
                         type="date"
-                        required
+                        {...register('dueDate')}
                         className="form-input"
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
                       />
+                      {errors.dueDate && <p style={{ color: 'var(--danger)', fontSize: '0.75rem', marginTop: '4px' }}>{errors.dueDate.message}</p>}
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <Button variant="secondary" size="sm" type="button" onClick={() => setIsAllocating(false)} style={{ flex: 1 }}>
                         Cancel
                       </Button>
-                      <Button variant="primary" size="sm" type="submit" style={{ flex: 1 }}>
+                      <Button variant="primary" size="sm" type="submit" isLoading={isSubmitting} style={{ flex: 1 }}>
                         Confirm Assign
                       </Button>
                     </div>
@@ -292,4 +315,5 @@ export const AssetDirectory: React.FC = () => {
     </div>
   );
 };
+
 export default AssetDirectory;
